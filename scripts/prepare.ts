@@ -4,6 +4,7 @@ import path from 'path'
 import zlib from 'zlib'
 import { extract } from 'tar'
 import { systemCoreOnlyBuild } from './build-env.ts'
+import { getAlphaArchive } from './mihomo-alpha.ts'
 
 const cwd = process.cwd()
 const TEMP_DIR = path.join(cwd, 'node_modules/.temp')
@@ -53,6 +54,7 @@ async function getLatestAlphaVersion() {
     const response = await fetch(MIHOMO_ALPHA_VERSION_URL, {
       method: 'GET'
     })
+    if (!response.ok) throw new Error(`Alpha version: HTTP ${response.status}`)
     const v = await response.text()
     MIHOMO_ALPHA_VERSION = v.trim() // Trim to remove extra whitespaces
     console.log(`Latest alpha version: ${MIHOMO_ALPHA_VERSION}`)
@@ -85,6 +87,7 @@ async function getLatestReleaseVersion() {
     const response = await fetch(MIHOMO_VERSION_URL, {
       method: 'GET'
     })
+    if (!response.ok) throw new Error(`Release version: HTTP ${response.status}`)
     const v = await response.text()
     MIHOMO_VERSION = v.trim() // Trim to remove extra whitespaces
     console.log(`Latest release version: ${MIHOMO_VERSION}`)
@@ -170,7 +173,18 @@ async function resolveSidecar(binInfo: SidecarInfo) {
   fs.mkdirSync(tempDir, { recursive: true })
   try {
     if (!fs.existsSync(tempZip)) {
-      await downloadFile(downloadURL, tempZip)
+      await downloadFile(
+        downloadURL,
+        tempZip,
+        name === 'mihomo-alpha'
+          ? () =>
+              getAlphaArchive(
+                MIHOMO_ALPHA_VERSION,
+                MIHOMO_ALPHA_NAME.slice('mihomo-'.length),
+                zipFile
+              )
+          : undefined
+      )
     }
 
     if (zipFile.endsWith('.zip')) {
@@ -222,8 +236,7 @@ async function resolveSidecar(binInfo: SidecarInfo) {
       })
     }
   } catch (err) {
-    // 需要删除文件
-    fs.rmSync(sidecarPath)
+    if (fs.existsSync(sidecarPath)) fs.rmSync(sidecarPath)
     throw err
   } finally {
     fs.rmSync(tempDir, { recursive: true })
@@ -257,11 +270,20 @@ async function resolveResource(binInfo: ResourceInfo) {
 /**
  * download file and save to `path`
  */
-async function downloadFile(url: string | URL | Request, path: fs.PathOrFileDescriptor) {
+async function downloadFile(
+  url: string | URL | Request,
+  path: fs.PathOrFileDescriptor,
+  onMissing?: () => Promise<Buffer>
+) {
   const response = await fetch(url, {
     method: 'GET',
     headers: { 'Content-Type': 'application/octet-stream' }
   })
+  if (response.status === 404 && onMissing) {
+    fs.writeFileSync(path, await onMissing())
+    return
+  }
+  if (!response.ok) throw new Error(`HTTP ${response.status} downloading ${url}`)
   const buffer = await response.arrayBuffer()
   fs.writeFileSync(path, new Uint8Array(buffer))
 

@@ -7,6 +7,7 @@ const scriptDir = dirname(fileURLToPath(import.meta.url))
 const sourcePath = resolve(scriptDir, '../src/main/resolve/extensionApi.ts')
 const source = readFileSync(sourcePath, 'utf8')
 
+// eslint-disable-next-line @typescript-eslint/explicit-function-return-type -- JavaScript test helper
 function extractFunction(name) {
   const pattern = new RegExp(`function ${name}\\([^)]*\\)[\\s\\S]*?\\n\\}`, 'm')
   const match = source.match(pattern)

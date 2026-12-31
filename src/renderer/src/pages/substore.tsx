@@ -1,4 +1,5 @@
-import { Button } from '@heroui/react'
+import { Button, Spinner } from '@heroui/react'
+
 import BasePage from '@renderer/components/base/base-page'
 import { useAppConfig } from '@renderer/hooks/use-app-config'
 import {
@@ -13,6 +14,7 @@ import {
 import React, { useEffect, useState } from 'react'
 import { HiExternalLink } from 'react-icons/hi'
 import { IoMdCloudDownload } from 'react-icons/io'
+import { notify } from '@renderer/utils/notification'
 
 const SubStore: React.FC = () => {
   const { appConfig } = useAppConfig()
@@ -37,45 +39,52 @@ const SubStore: React.FC = () => {
         header={
           <div className="flex gap-2">
             <Button
-              title="检查更新"
               isIconOnly
               size="sm"
-              className="app-nodrag"
-              variant="light"
-              isLoading={isUpdating}
               onPress={async () => {
                 try {
-                  new Notification('Sub-Store 更新中...')
+                  notify('Sub-Store 更新中...')
                   setIsUpdating(true)
                   await downloadSubStore()
                   await stopSubStoreBackendServer()
                   await startSubStoreBackendServer()
-                  await new Promise((resolve) => setTimeout(resolve, 1000))
+                  await new Promise((resolve) => {
+                    setTimeout(resolve, 1000)
+                  })
                   setFrontendPort(0)
                   await stopSubStoreFrontendServer()
                   await startSubStoreFrontendServer()
                   await getPort()
-                  new Notification('Sub-Store 更新完成')
+                  notify('Sub-Store 更新完成', { variant: 'success' })
                 } catch (e) {
-                  new Notification(`Sub-Store 更新失败：${e}`)
+                  notify(`Sub-Store 更新失败：${e}`, { variant: 'danger' })
                 } finally {
                   setIsUpdating(false)
                 }
               }}
+              variant="ghost"
+              data-color="default"
+              className="app-nodrag"
+              isPending={isUpdating}
+              isDisabled={isUpdating}
             >
-              <IoMdCloudDownload className="text-lg" />
+              {isUpdating ? (
+                <Spinner size="sm" color="current" />
+              ) : (
+                <IoMdCloudDownload className="text-lg" />
+              )}
             </Button>
             <Button
-              title="在浏览器中打开"
               isIconOnly
               size="sm"
-              className="app-nodrag"
-              variant="light"
               onPress={() => {
                 open(
                   `http://127.0.0.1:${frontendPort}?api=${useCustomSubStore ? customSubStoreUrl : `http://127.0.0.1:${backendPort}`}`
                 )
               }}
+              variant="ghost"
+              data-color="default"
+              className="app-nodrag"
             >
               <HiExternalLink className="text-lg" />
             </Button>

@@ -1,29 +1,16 @@
+import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
 
-const scriptDir = dirname(fileURLToPath(import.meta.url))
-const path = resolve(scriptDir, '../src/renderer/src/components/settings/sparkle-proxy-status.tsx')
+const source = readFileSync(
+  new URL('../src/renderer/src/components/settings/sparkle-proxy-status.tsx', import.meta.url),
+  'utf8'
+)
+const tokenInput = source
+  .match(/<Input\b[^<>]*\/>/g)
+  ?.find((input) => /\svalue=\{extensionApiToken\}/.test(input))
 
-const source = readFileSync(path, 'utf8')
-const marker = 'title="扩展 API Token"'
-const start = source.indexOf(marker)
+assert.ok(tokenInput, 'Sparkle Proxy Status token input not found')
+assert.match(tokenInput, /\stype="text"/, 'Ext API token must be rendered in plain text')
+assert.match(tokenInput, /\sreadOnly(?=\s|\/>)/, 'Ext API token must be read-only')
 
-if (start < 0) {
-  console.error('FAIL: Sparkle Proxy Status token setting block not found')
-  process.exit(1)
-}
-
-const block = source.slice(start, start + 1200)
-
-if (block.includes('type="password"')) {
-  console.error('FAIL: Ext API token is still rendered as password')
-  process.exit(1)
-}
-
-if (!block.includes('extensionApiToken')) {
-  console.error('FAIL: Ext API token binding not found')
-  process.exit(1)
-}
-
-console.log('PASS: Ext API token is rendered in plain text')
+console.log('PASS: Ext API token is rendered in plain text and read-only')

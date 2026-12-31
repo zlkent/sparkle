@@ -1,7 +1,8 @@
+import { Input, Button, Switch } from '@heroui/react'
+
 import React, { useState, useEffect } from 'react'
 import SettingCard from '@renderer/components/base/base-setting-card'
 import SettingItem from '@renderer/components/base/base-setting-item'
-import { Button, Input, Switch } from '@heroui/react'
 import {
   startSubStoreFrontendServer,
   startSubStoreBackendServer,
@@ -11,6 +12,7 @@ import {
 import { useAppConfig } from '@renderer/hooks/use-app-config'
 import debounce from '@renderer/utils/debounce'
 import { isValidCron } from 'cron-validator'
+import { notify } from '@renderer/utils/notification'
 
 const SubStoreConfig: React.FC = () => {
   const { appConfig, patchAppConfig } = useAppConfig()
@@ -56,12 +58,12 @@ const SubStoreConfig: React.FC = () => {
   }, [subStoreBackendUploadCron])
 
   return (
-    <SettingCard title="Sub-Store 设置">
-      <SettingItem title="启用 Sub-Store" divider={useSubStore}>
+    <SettingCard header="Sub-Store 设置">
+      <SettingItem compatKey="legacy" title="启用 Sub-Store" divider={useSubStore}>
         <Switch
           size="sm"
           isSelected={useSubStore}
-          onValueChange={async (v) => {
+          onChange={async (v) => {
             try {
               await patchAppConfig({ useSubStore: v })
               if (v) {
@@ -72,18 +74,25 @@ const SubStoreConfig: React.FC = () => {
                 await stopSubStoreBackendServer()
               }
             } catch (e) {
-              alert(e)
+              notify(e, { variant: 'danger' })
             }
           }}
-        />
+          aria-label="启用 Sub-Store"
+        >
+          <Switch.Content>
+            <Switch.Control>
+              <Switch.Thumb />
+            </Switch.Control>
+          </Switch.Content>
+        </Switch>
       </SettingItem>
       {useSubStore && (
         <>
-          <SettingItem title="允许局域网连接" divider>
+          <SettingItem compatKey="legacy" title="允许局域网连接" divider>
             <Switch
               size="sm"
               isSelected={subStoreHost === '0.0.0.0'}
-              onValueChange={async (v) => {
+              onChange={async (v) => {
                 try {
                   if (v) {
                     await patchAppConfig({ subStoreHost: '0.0.0.0' })
@@ -93,16 +102,23 @@ const SubStoreConfig: React.FC = () => {
                   await startSubStoreFrontendServer()
                   await startSubStoreBackendServer()
                 } catch (e) {
-                  alert(e)
+                  notify(e, { variant: 'danger' })
                 }
               }}
-            />
+              aria-label="允许局域网连接"
+            >
+              <Switch.Content>
+                <Switch.Control>
+                  <Switch.Thumb />
+                </Switch.Control>
+              </Switch.Content>
+            </Switch>
           </SettingItem>
-          <SettingItem title="使用自建 Sub-Store 后端" divider>
+          <SettingItem compatKey="legacy" title="使用自建 Sub-Store 后端" divider>
             <Switch
               size="sm"
               isSelected={useCustomSubStore}
-              onValueChange={async (v) => {
+              onChange={async (v) => {
                 try {
                   await patchAppConfig({ useCustomSubStore: v })
                   if (v) {
@@ -111,46 +127,60 @@ const SubStoreConfig: React.FC = () => {
                     await startSubStoreBackendServer()
                   }
                 } catch (e) {
-                  alert(e)
+                  notify(e, { variant: 'danger' })
                 }
               }}
-            />
+              aria-label="使用自建 Sub-Store 后端"
+            >
+              <Switch.Content>
+                <Switch.Control>
+                  <Switch.Thumb />
+                </Switch.Control>
+              </Switch.Content>
+            </Switch>
           </SettingItem>
           {useCustomSubStore ? (
-            <SettingItem title="自建 Sub-Store 后端地址">
+            <SettingItem compatKey="legacy" title="自建 Sub-Store 后端地址">
               <Input
-                size="sm"
-                className="w-[60%]"
                 value={customSubStoreUrlValue}
                 placeholder="必须包含协议头"
-                onValueChange={(v: string) => {
+                onChange={(event) => {
+                  const v = event.target.value
                   setCustomSubStoreUrlValue(v)
                   setCustomSubStoreUrl(v)
                 }}
+                className="w-[60%]"
+                fullWidth
               />
             </SettingItem>
           ) : (
             <>
-              <SettingItem title="为 Sub-Store 内所有请求启用代理" divider>
+              <SettingItem compatKey="legacy" title="为 Sub-Store 内所有请求启用代理" divider>
                 <Switch
                   size="sm"
                   isSelected={useProxyInSubStore}
-                  onValueChange={async (v) => {
+                  onChange={async (v) => {
                     try {
                       await patchAppConfig({ useProxyInSubStore: v })
                       await startSubStoreBackendServer()
                     } catch (e) {
-                      alert(e)
+                      notify(e, { variant: 'danger' })
                     }
                   }}
-                />
+                  aria-label="为 Sub-Store 内所有请求启用代理"
+                >
+                  <Switch.Content>
+                    <Switch.Control>
+                      <Switch.Thumb />
+                    </Switch.Control>
+                  </Switch.Content>
+                </Switch>
               </SettingItem>
-              <SettingItem title="定时同步订阅/文件" divider>
+              <SettingItem compatKey="legacy" title="定时同步订阅/文件" divider>
                 <div className="flex w-[60%] gap-2">
                   {subStoreBackendSyncCronValue !== subStoreBackendSyncCron && (
                     <Button
                       size="sm"
-                      color="primary"
                       onPress={async () => {
                         if (
                           !subStoreBackendSyncCronValue ||
@@ -159,31 +189,33 @@ const SubStoreConfig: React.FC = () => {
                           await patchAppConfig({
                             subStoreBackendSyncCron: subStoreBackendSyncCronValue
                           })
-                          new Notification('重启应用生效')
+                          notify('重启应用生效')
                         } else {
-                          alert('Cron 表达式无效')
+                          notify('Cron 表达式无效', { variant: 'danger' })
                         }
                       }}
+                      variant="primary"
+                      data-color="primary"
                     >
                       确认
                     </Button>
                   )}
                   <Input
-                    size="sm"
                     value={subStoreBackendSyncCronValue}
                     placeholder="Cron 表达式"
-                    onValueChange={(v: string) => {
+                    onChange={(event) => {
+                      const v = event.target.value
                       setSubStoreBackendSyncCronValue(v)
                     }}
+                    fullWidth
                   />
                 </div>
               </SettingItem>
-              <SettingItem title="定时恢复配置" divider>
+              <SettingItem compatKey="legacy" title="定时恢复配置" divider>
                 <div className="flex w-[60%] gap-2">
                   {subStoreBackendDownloadCronValue !== subStoreBackendDownloadCron && (
                     <Button
                       size="sm"
-                      color="primary"
                       onPress={async () => {
                         if (
                           !subStoreBackendDownloadCronValue ||
@@ -192,31 +224,33 @@ const SubStoreConfig: React.FC = () => {
                           await patchAppConfig({
                             subStoreBackendDownloadCron: subStoreBackendDownloadCronValue
                           })
-                          new Notification('重启应用生效')
+                          notify('重启应用生效')
                         } else {
-                          alert('Cron 表达式无效')
+                          notify('Cron 表达式无效', { variant: 'danger' })
                         }
                       }}
+                      variant="primary"
+                      data-color="primary"
                     >
                       确认
                     </Button>
                   )}
                   <Input
-                    size="sm"
                     value={subStoreBackendDownloadCronValue}
                     placeholder="Cron 表达式"
-                    onValueChange={(v: string) => {
+                    onChange={(event) => {
+                      const v = event.target.value
                       setSubStoreBackendDownloadCronValue(v)
                     }}
+                    fullWidth
                   />
                 </div>
               </SettingItem>
-              <SettingItem title="定时备份配置">
+              <SettingItem compatKey="legacy" title="定时备份配置">
                 <div className="flex w-[60%] gap-2">
                   {subStoreBackendUploadCronValue !== subStoreBackendUploadCron && (
                     <Button
                       size="sm"
-                      color="primary"
                       onPress={async () => {
                         if (
                           !subStoreBackendUploadCronValue ||
@@ -225,22 +259,25 @@ const SubStoreConfig: React.FC = () => {
                           await patchAppConfig({
                             subStoreBackendUploadCron: subStoreBackendUploadCronValue
                           })
-                          new Notification('重启应用生效')
+                          notify('重启应用生效')
                         } else {
-                          alert('Cron 表达式无效')
+                          notify('Cron 表达式无效', { variant: 'danger' })
                         }
                       }}
+                      variant="primary"
+                      data-color="primary"
                     >
                       确认
                     </Button>
                   )}
                   <Input
-                    size="sm"
                     value={subStoreBackendUploadCronValue}
                     placeholder="Cron 表达式"
-                    onValueChange={(v: string) => {
+                    onChange={(event) => {
+                      const v = event.target.value
                       setSubStoreBackendUploadCronValue(v)
                     }}
+                    fullWidth
                   />
                 </div>
               </SettingItem>

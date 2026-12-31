@@ -1,22 +1,37 @@
 import os from 'os'
+import { systemCoreDefaultPath, systemCoreOnlyBuild } from '../../shared/build-flags'
 
 export const defaultConfig: AppConfig = {
-  core: 'mihomo',
-  updateChannel: 'stable',
+  core: systemCoreOnlyBuild ? 'system' : 'mihomo',
+  ...(systemCoreOnlyBuild ? { systemCorePath: systemCoreDefaultPath } : {}),
+  ...(systemCoreOnlyBuild ? { corePermissionMode: 'elevated' as const } : {}),
+  updateChannel: 'rolling',
+  notificationMode: 'system',
+  showUpdateButtonAfterNotification: true,
   silentStart: false,
   appTheme: 'system',
   useWindowFrame: false,
+  enableWindowDrag: false,
   proxyInTray: true,
+  customTrayIcon: '',
   trayProxyDelayLayout: 'new-line',
   useCustomTrayMenu: false,
+  saveLogs: true,
   maxLogDays: 7,
+  maxLogFileSizeMB: 20,
+  maxLogEntries: 500,
   proxyCols: 'auto',
   connectionDirection: 'asc',
   connectionOrderBy: 'time',
+  connectionGroupByProcess: false,
+  connectionGroupSort: 'name',
+  connectionGroupDirection: 'asc',
   connectionInterval: 500,
   extensionApiEnabled: false,
   extensionApiPort: 14123,
   extensionApiAllowedOrigins: [],
+  gistSyncEnabled: false,
+  gistEncrypted: false,
   useSubStore: true,
   proxyDisplayOrder: 'default',
   autoCheckUpdate: false,
@@ -41,7 +56,7 @@ export const defaultConfig: AppConfig = {
     'substore'
   ],
   siderWidth: 250,
-  sysProxy: { enable: false, mode: 'manual' },
+  sysProxy: { enable: false, mode: 'manual', guard: false, guardNotify: false },
   disableLoopbackDetector: false,
   disableEmbedCA: false,
   disableSystemCA: false,
@@ -50,8 +65,15 @@ export const defaultConfig: AppConfig = {
   disableGPU: process.platform === 'win32' && parseInt(os.release().split('.')[2], 10) <= 20000,
   proxyDisplayLayout: 'double',
   groupDisplayLayout: 'double',
+  showGroupSelectedProxy: false,
   autoLightweightMode: 'core',
-  delayTestUrlScope: 'group'
+  coreStartupMode: 'post-up',
+  serviceRunMode: 'auto',
+  serviceCpuAffinity: [],
+  delayTestConcurrency: 50,
+  delayTestUseGroupApi: false,
+  delayTestUrlScope: 'group',
+  showProxyDetailTooltip: false
 }
 
 export const defaultControledMihomoConfig: Partial<MihomoConfig> = {
@@ -149,7 +171,7 @@ export const defaultControledMihomoConfig: Partial<MihomoConfig> = {
   'geo-update-interval': 24,
   'geodata-mode': false,
   'geox-url': {
-    geoip: 'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip-lite.dat',
+    geoip: 'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip.dat',
     geosite: 'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geosite.dat',
     mmdb: 'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip.metadb',
     asn: 'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/GeoLite2-ASN.mmdb'

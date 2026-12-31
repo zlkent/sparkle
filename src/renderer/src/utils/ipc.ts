@@ -13,6 +13,38 @@ export async function mihomoVersion(): Promise<ControllerVersion> {
   return ipcErrorWrapper(await window.electron.ipcRenderer.invoke('mihomoVersion'))
 }
 
+export async function getLanternStatus(): Promise<LanternSnapshot> {
+  return ipcErrorWrapper(await window.electron.ipcRenderer.invoke('getLanternStatus'))
+}
+
+export async function getLanternInterfaces(): Promise<LanternNetwork> {
+  return ipcErrorWrapper(await window.electron.ipcRenderer.invoke('getLanternInterfaces'))
+}
+
+export async function startLantern(options: LanternOptions): Promise<LanternSnapshot> {
+  return ipcErrorWrapper(await window.electron.ipcRenderer.invoke('startLantern', options))
+}
+
+export async function stopLantern(): Promise<LanternSnapshot> {
+  return ipcErrorWrapper(await window.electron.ipcRenderer.invoke('stopLantern'))
+}
+
+export async function configureLantern(options: LanternOptions): Promise<LanternSnapshot> {
+  return ipcErrorWrapper(await window.electron.ipcRenderer.invoke('configureLantern', options))
+}
+
+export async function probeLanternDHCP(name: string): Promise<LanternProbe> {
+  return ipcErrorWrapper(await window.electron.ipcRenderer.invoke('probeLanternDHCP', name))
+}
+
+export async function resumeLanternDHCP(): Promise<LanternSnapshot> {
+  return ipcErrorWrapper(await window.electron.ipcRenderer.invoke('resumeLanternDHCP'))
+}
+
+export async function setLanternGatewayDevices(macs: string[]): Promise<LanternSnapshot> {
+  return ipcErrorWrapper(await window.electron.ipcRenderer.invoke('setLanternGatewayDevices', macs))
+}
+
 export async function mihomoConfig(): Promise<ControllerConfigs> {
   return ipcErrorWrapper(await window.electron.ipcRenderer.invoke('mihomoConfig'))
 }
@@ -84,9 +116,12 @@ export async function mihomoUpgrade(channel: string): Promise<void> {
 
 export async function mihomoProxyDelay(
   proxy: string,
-  url?: string
+  url?: string,
+  provider?: string
 ): Promise<ControllerProxiesDelay> {
-  return ipcErrorWrapper(await window.electron.ipcRenderer.invoke('mihomoProxyDelay', proxy, url))
+  return ipcErrorWrapper(
+    await window.electron.ipcRenderer.invoke('mihomoProxyDelay', proxy, url, provider)
+  )
 }
 
 export async function mihomoGroupDelay(group: string, url?: string): Promise<ControllerGroupDelay> {
@@ -99,6 +134,10 @@ export async function mihomoRulesDisable(rules: Record<string, boolean>): Promis
 
 export async function patchMihomoConfig(patch: Partial<MihomoConfig>): Promise<void> {
   return ipcErrorWrapper(await window.electron.ipcRenderer.invoke('patchMihomoConfig', patch))
+}
+
+export async function restartMihomoLogs(): Promise<void> {
+  return ipcErrorWrapper(await window.electron.ipcRenderer.invoke('restartMihomoLogs'))
 }
 
 export async function checkAutoRun(): Promise<boolean> {
@@ -117,7 +156,21 @@ export async function getAppConfig(force = false): Promise<AppConfig> {
   return ipcErrorWrapper(await window.electron.ipcRenderer.invoke('getAppConfig', force))
 }
 
-export async function patchAppConfig(patch: Partial<AppConfig>): Promise<void> {
+export async function testWebhook(config: WebhookTarget): Promise<void> {
+  return ipcErrorWrapper(await window.electron.ipcRenderer.invoke('testWebhook', config))
+}
+
+export async function getCachedMihomoLogs(): Promise<
+  Array<ControllerLog & { id?: string; seq?: number }>
+> {
+  return ipcErrorWrapper(await window.electron.ipcRenderer.invoke('getCachedMihomoLogs'))
+}
+
+export async function clearCachedMihomoLogs(): Promise<void> {
+  return ipcErrorWrapper(await window.electron.ipcRenderer.invoke('clearCachedMihomoLogs'))
+}
+
+export async function patchAppConfig(patch: Partial<AppConfig>): Promise<AppConfig> {
   return ipcErrorWrapper(await window.electron.ipcRenderer.invoke('patchAppConfig', patch))
 }
 
@@ -169,8 +222,12 @@ export async function getProfileStr(id: string): Promise<string> {
   return ipcErrorWrapper(await window.electron.ipcRenderer.invoke('getProfileStr', id))
 }
 
-export async function getFileStr(id: string): Promise<string> {
-  return ipcErrorWrapper(await window.electron.ipcRenderer.invoke('getFileStr', id))
+export async function getFileStr(id: string, ageSecretKey?: string): Promise<string> {
+  return ipcErrorWrapper(await window.electron.ipcRenderer.invoke('getFileStr', id, ageSecretKey))
+}
+
+export async function getFilePreviewStr(id: string, format?: string): Promise<string> {
+  return ipcErrorWrapper(await window.electron.ipcRenderer.invoke('getFilePreviewStr', id, format))
 }
 
 export async function setFileStr(id: string, str: string): Promise<void> {
@@ -223,6 +280,10 @@ export async function restartCore(): Promise<void> {
   return ipcErrorWrapper(await window.electron.ipcRenderer.invoke('restartCore'))
 }
 
+export async function stopCore(): Promise<void> {
+  return ipcErrorWrapper(await window.electron.ipcRenderer.invoke('stopCore'))
+}
+
 export async function restartMihomoConnections(): Promise<void> {
   return ipcErrorWrapper(await window.electron.ipcRenderer.invoke('restartMihomoConnections'))
 }
@@ -231,9 +292,18 @@ export async function startMonitor(): Promise<void> {
   return ipcErrorWrapper(await window.electron.ipcRenderer.invoke('startMonitor'))
 }
 
-export async function triggerSysProxy(enable: boolean, onlyActiveDevice: boolean): Promise<void> {
+export async function triggerSysProxy(
+  enable: boolean,
+  onlyActiveDevice: boolean,
+  useRegistry?: boolean
+): Promise<void> {
   return ipcErrorWrapper(
-    await window.electron.ipcRenderer.invoke('triggerSysProxy', enable, onlyActiveDevice)
+    await window.electron.ipcRenderer.invoke(
+      'triggerSysProxy',
+      enable,
+      onlyActiveDevice,
+      useRegistry
+    )
   )
 }
 
@@ -262,7 +332,7 @@ export async function revokeCorePermission(cores?: ('mihomo' | 'mihomo-alpha')[]
 }
 
 export async function serviceStatus(): Promise<
-  'running' | 'stopped' | 'not-installed' | 'unknown'
+  'running' | 'stopped' | 'not-installed' | 'paused' | 'unknown' | 'need-init'
 > {
   return ipcErrorWrapper(await window.electron.ipcRenderer.invoke('serviceStatus'))
 }
@@ -299,12 +369,22 @@ export async function findSystemMihomo(): Promise<string[]> {
   return ipcErrorWrapper(await window.electron.ipcRenderer.invoke('findSystemMihomo'))
 }
 
-export async function getFilePath(ext: string[]): Promise<string[] | undefined> {
-  return ipcErrorWrapper(await window.electron.ipcRenderer.invoke('getFilePath', ext))
+export async function getFilePath(
+  ext: string[],
+  title?: string,
+  filterName?: string
+): Promise<string[] | undefined> {
+  return ipcErrorWrapper(
+    await window.electron.ipcRenderer.invoke('getFilePath', ext, title, filterName)
+  )
 }
 
 export async function readTextFile(filePath: string): Promise<string> {
   return ipcErrorWrapper(await window.electron.ipcRenderer.invoke('readTextFile', filePath))
+}
+
+export async function readImageFileDataURL(filePath: string): Promise<string> {
+  return ipcErrorWrapper(await window.electron.ipcRenderer.invoke('readImageFileDataURL', filePath))
 }
 
 export async function getRuntimeConfigStr(): Promise<string> {
@@ -331,9 +411,9 @@ export async function checkUpdate(): Promise<AppVersion | undefined> {
   return ipcErrorWrapper(await window.electron.ipcRenderer.invoke('checkUpdate'))
 }
 
-export async function downloadAndInstallUpdate(version: string): Promise<void> {
+export async function downloadAndInstallUpdate(version: string, tag?: string): Promise<void> {
   return ipcErrorWrapper(
-    await window.electron.ipcRenderer.invoke('downloadAndInstallUpdate', version)
+    await window.electron.ipcRenderer.invoke('downloadAndInstallUpdate', version, tag)
   )
 }
 
@@ -456,6 +536,10 @@ export async function closeTrayIcon(): Promise<void> {
   return ipcErrorWrapper(await window.electron.ipcRenderer.invoke('closeTrayIcon'))
 }
 
+export async function updateTrayIcon(): Promise<void> {
+  return ipcErrorWrapper(await window.electron.ipcRenderer.invoke('updateTrayIcon'))
+}
+
 export async function setDockVisible(visible: boolean): Promise<void> {
   return ipcErrorWrapper(await window.electron.ipcRenderer.invoke('setDockVisible', visible))
 }
@@ -500,12 +584,22 @@ export async function resetAppConfig(): Promise<void> {
   return ipcErrorWrapper(await window.electron.ipcRenderer.invoke('resetAppConfig'))
 }
 
-export async function createHeapSnapshot(): Promise<void> {
+export async function createHeapSnapshot(): Promise<string> {
   return ipcErrorWrapper(await window.electron.ipcRenderer.invoke('createHeapSnapshot'))
 }
 
 export async function getUserAgent(): Promise<string> {
   return ipcErrorWrapper(await window.electron.ipcRenderer.invoke('getUserAgent'))
+}
+
+export async function generateAgeKeyPair(): Promise<{ identity: string; recipient: string }> {
+  return ipcErrorWrapper(await window.electron.ipcRenderer.invoke('generateAgeKeyPair'))
+}
+
+export async function ageIdentityToRecipient(identity: string): Promise<string> {
+  return ipcErrorWrapper(
+    await window.electron.ipcRenderer.invoke('ageIdentityToRecipient', identity)
+  )
 }
 
 export async function getAppName(appPath: string): Promise<string> {

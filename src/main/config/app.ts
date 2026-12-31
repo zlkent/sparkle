@@ -1,15 +1,51 @@
 import { readFile, writeFile, rename, copyFile, unlink } from 'fs/promises'
+import { safeStorage } from 'electron'
 import { appConfigPath } from '../utils/dirs'
 import { parseYaml, stringifyYaml } from '../utils/yaml'
 import { deepMerge } from '../utils/merge'
 import { defaultConfig } from '../utils/template'
 import { readFileSync, existsSync } from 'fs'
-import { encryptString, decryptString, isEncrypted } from '../utils/encrypt'
+import { systemCoreDefaultPath, systemCoreOnlyBuild } from '../../shared/build-flags'
+import { notifyConfigOperation } from '../resolve/webhook'
 
 let appConfig: AppConfig
 let writePromise: Promise<void> = Promise.resolve()
 
-const ENCRYPTED_FIELDS = ['systemCorePath', 'serviceAuthKey', 'extensionApiToken'] as const
+function decodeConfig(config: AppConfig): AppConfig {
+  // Old fork installations used beta for the rolling channel.
+  if (String(config.updateChannel) === 'beta') config.updateChannel = 'rolling'
+  // Earlier builds encrypted these fields before upstream moved service auth to its own store.
+  for (const key of ['extensionApiToken', 'systemCorePath', 'serviceAuthKey'] as const) {
+    const value = config[key]
+    if (typeof value !== 'string' || !value.startsWith('enc:')) continue
+    try {
+      config[key] = safeStorage.decryptString(Buffer.from(value.slice(4), 'base64'))
+    } catch {
+      config[key] = ''
+    }
+  }
+  return config
+}
+
+function encodeConfig(config: AppConfig): AppConfig {
+  if (!safeStorage.isEncryptionAvailable()) return config
+  const stored = { ...config }
+  for (const key of ['extensionApiToken', 'serviceAuthKey'] as const) {
+    const value = config[key]
+    if (value) stored[key] = 'enc:' + safeStorage.encryptString(value).toString('base64')
+  }
+  return stored
+}
+
+function applyBuildConfig(config: AppConfig): AppConfig {
+  if (!systemCoreOnlyBuild) return config
+
+  return {
+    ...config,
+    core: 'system',
+    systemCorePath: config.systemCorePath || systemCoreDefaultPath
+  }
+}
 
 function isValidConfig(config: unknown): config is AppConfig {
   if (!config || typeof config !== 'object') return false
@@ -45,34 +81,6 @@ async function safeWriteConfig(content: string): Promise<void> {
   }
 }
 
-function decryptConfig(config: AppConfig): AppConfig {
-  const result = { ...config }
-
-  for (const field of ENCRYPTED_FIELDS) {
-    const value = result[field]
-    if (value && typeof value === 'string') {
-      if (isEncrypted(value)) {
-        ;(result[field] as string) = decryptString(value)
-      }
-    }
-  }
-
-  return result
-}
-
-function encryptConfig(config: AppConfig): AppConfig {
-  const result = { ...config }
-
-  for (const field of ENCRYPTED_FIELDS) {
-    const value = result[field]
-    if (value && typeof value === 'string') {
-      ;(result[field] as string) = encryptString(value)
-    }
-  }
-
-  return result
-}
-
 export async function getAppConfig(force = false): Promise<AppConfig> {
   if (force || !appConfig) {
     try {
@@ -80,26 +88,31 @@ export async function getAppConfig(force = false): Promise<AppConfig> {
       const parsed = parseYaml<AppConfig>(data)
       if (!parsed || !isValidConfig(parsed)) {
         const backup = await readFile(`${appConfigPath()}.backup`, 'utf-8')
-        appConfig = decryptConfig(parseYaml<AppConfig>(backup))
+        appConfig = decodeConfig(parseYaml<AppConfig>(backup))
       } else {
-        appConfig = decryptConfig(parsed)
+        appConfig = decodeConfig(parsed)
       }
     } catch (e) {
       appConfig = defaultConfig
     }
   }
   if (typeof appConfig !== 'object') appConfig = defaultConfig
+  appConfig = applyBuildConfig(appConfig)
   return appConfig
 }
 
-export async function patchAppConfig(patch: Partial<AppConfig>): Promise<void> {
+export async function patchAppConfig(patch: Partial<AppConfig>): Promise<AppConfig> {
   const previousPromise = writePromise
-  writePromise = (async () => {
+  const currentPromise = (async () => {
     await previousPromise
-    appConfig = deepMerge(appConfig, patch)
-    await safeWriteConfig(stringifyYaml(encryptConfig(appConfig)))
+    const nextConfig = applyBuildConfig(deepMerge(structuredClone(appConfig), patch))
+    await safeWriteConfig(stringifyYaml(encodeConfig(nextConfig)))
+    appConfig = nextConfig
   })()
-  await writePromise
+  writePromise = currentPromise.catch(() => {})
+  await currentPromise
+  notifyConfigOperation('patchAppConfig', patch)
+  return appConfig
 }
 
 export function getAppConfigSync(): AppConfig {
@@ -107,10 +120,15 @@ export function getAppConfigSync(): AppConfig {
     const raw = readFileSync(appConfigPath(), 'utf-8')
     const data = parseYaml<AppConfig>(raw)
     if (typeof data === 'object' && data !== null) {
-      return decryptConfig(data)
+      if (data.systemCorePath?.startsWith('enc:') && safeStorage.isEncryptionAvailable()) {
+        data.systemCorePath = safeStorage.decryptString(
+          Buffer.from(data.systemCorePath.slice(4), 'base64')
+        )
+      }
+      return applyBuildConfig(data)
     }
-    return defaultConfig
+    return applyBuildConfig(defaultConfig)
   } catch (e) {
-    return defaultConfig
+    return applyBuildConfig(defaultConfig)
   }
 }

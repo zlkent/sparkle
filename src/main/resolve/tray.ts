@@ -17,6 +17,7 @@ import {
   patchMihomoConfig
 } from '../core/mihomoApi'
 import { mainWindow, setNotQuitDialog, showMainWindow, triggerMainWindow } from '..'
+import { runWebhookOperation } from './webhook'
 import {
   app,
   BrowserWindow,
@@ -33,11 +34,18 @@ import { triggerSysProxy } from '../sys/sysproxy'
 import { quitWithoutCore, restartCore } from '../core/manager'
 import { floatingWindow, triggerFloatingWindow } from './floatingWindow'
 import { is } from '@electron-toolkit/utils'
-import { join } from 'path'
+import { extname, join } from 'path'
 import { applyTheme } from './theme'
+import { existsSync } from 'fs'
 
 export let tray: Tray | null = null
-let customTrayWindow: BrowserWindow | null = null
+export let customTrayWindow: BrowserWindow | null = null
+let trayMenu: Menu | null = null
+let trayIconUpdateListenerRegistered = false
+let updateTrayMenuListenerRegistered = false
+type TrayImage = Electron.NativeImage | string
+const customTrayIconSize = 16
+const customTrayIconScaleFactors = [1, 1.25, 1.5, 2, 2.5, 3]
 
 function formatDelayText(delay: number): string {
   if (delay === 0) {
@@ -46,6 +54,73 @@ function formatDelayText(delay: number): string {
     return `${delay} ms`
   }
   return ''
+}
+
+function createDarwinTrayIcon(): Electron.NativeImage {
+  const icon = nativeImage.createFromPath(templateIcon).resize({ height: 16 })
+  icon.setTemplateImage(true)
+  return icon
+}
+
+function resizeTrayImageForScale(
+  icon: Electron.NativeImage,
+  scaleFactor: number
+): Electron.NativeImage {
+  const targetHeight = Math.round(customTrayIconSize * scaleFactor)
+
+  return icon.resize({ height: targetHeight, quality: 'best' })
+}
+
+function createMultiScaleTrayImage(icon: Electron.NativeImage): Electron.NativeImage {
+  const trayImage = nativeImage.createEmpty()
+
+  for (const scaleFactor of customTrayIconScaleFactors) {
+    const resizedIcon = resizeTrayImageForScale(icon, scaleFactor)
+    if (resizedIcon.isEmpty()) continue
+
+    trayImage.addRepresentation({
+      scaleFactor,
+      buffer: resizedIcon.toPNG()
+    })
+  }
+
+  if (!trayImage.isEmpty()) return trayImage
+
+  return resizeTrayImageForScale(icon, 1)
+}
+
+function createCustomTrayImage(customTrayIcon: string): TrayImage | null {
+  if (!customTrayIcon) return null
+
+  if (customTrayIcon.startsWith('data:image/')) {
+    const icon = nativeImage.createFromDataURL(customTrayIcon)
+    if (icon.isEmpty()) return null
+
+    return createMultiScaleTrayImage(icon)
+  }
+
+  if (!existsSync(customTrayIcon)) return null
+
+  const icon = nativeImage.createFromPath(customTrayIcon)
+  if (icon.isEmpty()) return null
+
+  const iconExt = extname(customTrayIcon).toLowerCase()
+  if (process.platform === 'win32' && iconExt === '.ico') {
+    return customTrayIcon
+  }
+  if (process.platform === 'linux') {
+    return customTrayIcon
+  }
+
+  return createMultiScaleTrayImage(icon)
+}
+
+function createTrafficTrayImage(png: string, templateImage = true): Electron.NativeImage | null {
+  const image = nativeImage.createFromDataURL(png).resize({ height: customTrayIconSize })
+  if (image.isEmpty()) return null
+
+  image.setTemplateImage(templateImage)
+  return image
 }
 
 function positionCustomTrayWindow(win: BrowserWindow): void {
@@ -173,12 +248,8 @@ export const buildContextMenu = async (): Promise<Menu> => {
               label: '重新测试',
               type: 'normal',
               click: async (): Promise<void> => {
-                try {
-                  await mihomoGroupDelay(group.name, group.testUrl)
-                  ipcMain.emit('updateTrayMenu')
-                } catch (e) {
-                  // ignore
-                }
+                await mihomoGroupDelay(group.name, group.testUrl)
+                ipcMain.emit('updateTrayMenu')
               }
             },
             { type: 'separator' },
@@ -256,8 +327,6 @@ export const buildContextMenu = async (): Promise<Menu> => {
           await patchAppConfig({ sysProxy: { enable } })
           mainWindow?.webContents.send('appConfigUpdated')
           floatingWindow?.webContents.send('appConfigUpdated')
-        } catch (e) {
-          // ignore
         } finally {
           ipcMain.emit('updateTrayMenu')
         }
@@ -279,8 +348,6 @@ export const buildContextMenu = async (): Promise<Menu> => {
           mainWindow?.webContents.send('controledMihomoConfigUpdated')
           floatingWindow?.webContents.send('controledMihomoConfigUpdated')
           await restartCore()
-        } catch {
-          // ignore
         } finally {
           ipcMain.emit('updateTrayMenu')
         }
@@ -437,35 +504,88 @@ export const buildContextMenu = async (): Promise<Menu> => {
       }
     }
   ] as Electron.MenuItemConstructorOptions[]
-  return Menu.buildFromTemplate(contextMenu)
+  return Menu.buildFromTemplate(trackTrayOperations(contextMenu))
+}
+
+function trackTrayOperations(
+  items: Electron.MenuItemConstructorOptions[],
+  parentCategory?: WebhookCategory
+): Electron.MenuItemConstructorOptions[] {
+  return items.map((item) => {
+    const label = item.label ?? item.id ?? ''
+    const click = item.click
+    const category =
+      parentCategory ??
+      (label === '订阅配置'
+        ? 'profiles'
+        : label === '打开目录' || label === '复制环境变量'
+          ? 'tools'
+          : item.id === 'quitWithoutCore'
+            ? 'lifecycle'
+            : item.type === 'radio' ||
+                /系统代理|虚拟网卡|出站模式/.test(label) ||
+                (Array.isArray(item.submenu) &&
+                  item.submenu.some((child) => child.type === 'radio'))
+              ? 'network'
+              : 'application')
+    return {
+      ...item,
+      submenu: Array.isArray(item.submenu)
+        ? trackTrayOperations(item.submenu, category)
+        : item.submenu,
+      click: click
+        ? (menuItem, window, event) => {
+            void runWebhookOperation(
+              category,
+              `tray.${item.id || label}`,
+              () => click(menuItem, window, event),
+              { selected: menuItem.checked },
+              'tray'
+            ).catch(() => {})
+          }
+        : undefined
+    }
+  })
 }
 
 export async function createTray(): Promise<void> {
   const { useDockIcon = true } = await getAppConfig()
+  if (tray) {
+    return
+  }
   if (process.platform === 'linux') {
     tray = new Tray(pngIcon)
-    const menu = await buildContextMenu()
-    tray.setContextMenu(menu)
+    trayMenu = await buildContextMenu()
+    tray.setContextMenu(trayMenu)
   }
   if (process.platform === 'darwin') {
-    const icon = nativeImage.createFromPath(templateIcon).resize({ height: 16 })
-    icon.setTemplateImage(true)
-    tray = new Tray(icon)
+    tray = new Tray(createDarwinTrayIcon())
   }
   if (process.platform === 'win32') {
     tray = new Tray(icoIcon)
   }
   tray?.setToolTip('Sparkle')
   tray?.setIgnoreDoubleClickEvents(true)
+  await updateTrayIcon()
   if (process.platform === 'darwin') {
     if (!useDockIcon && app.dock) {
       app.dock.hide()
     }
-    ipcMain.on('trayIconUpdate', async (_, png: string) => {
-      const image = nativeImage.createFromDataURL(png).resize({ height: 16 })
-      image.setTemplateImage(true)
-      tray?.setImage(image)
-    })
+    if (!trayIconUpdateListenerRegistered) {
+      ipcMain.on('trayIconUpdate', async (_, png?: string) => {
+        const { customTrayIcon = '' } = await getAppConfig()
+        const customIcon = createCustomTrayImage(customTrayIcon)
+        if (png) {
+          const image = createTrafficTrayImage(png, !customIcon)
+          if (image) {
+            tray?.setImage(image)
+            return
+          }
+        }
+        tray?.setImage(customIcon || createDarwinTrayIcon())
+      })
+      trayIconUpdateListenerRegistered = true
+    }
     tray?.addListener('right-click', async () => {
       await triggerMainWindow()
     })
@@ -485,14 +605,39 @@ export async function createTray(): Promise<void> {
     tray?.addListener('click', async () => {
       await triggerMainWindow()
     })
-    ipcMain.on('updateTrayMenu', async () => {
-      await updateTrayMenu()
-    })
+    if (!updateTrayMenuListenerRegistered) {
+      ipcMain.on('updateTrayMenu', async () => {
+        await updateTrayMenu()
+      })
+      updateTrayMenuListenerRegistered = true
+    }
   }
+}
+
+export async function updateTrayIcon(): Promise<void> {
+  if (!tray) return
+
+  const { customTrayIcon = '' } = await getAppConfig()
+  const customIcon = createCustomTrayImage(customTrayIcon)
+  if (customIcon) {
+    tray.setImage(customIcon)
+    return
+  }
+
+  if (process.platform === 'darwin') {
+    tray.setImage(createDarwinTrayIcon())
+    return
+  }
+  if (process.platform === 'win32') {
+    tray.setImage(icoIcon)
+    return
+  }
+  tray.setImage(pngIcon)
 }
 
 async function updateTrayMenu(): Promise<void> {
   const menu = await buildContextMenu()
+  trayMenu = menu
   tray?.popUpContextMenu(menu) // 弹出菜单
   if (process.platform === 'linux') {
     tray?.setContextMenu(menu)
@@ -554,6 +699,7 @@ export async function closeTrayIcon(): Promise<void> {
     tray.destroy()
   }
   tray = null
+  trayMenu = null
   if (customTrayWindow) {
     customTrayWindow.destroy()
   }

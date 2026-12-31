@@ -14,15 +14,12 @@ if (!match) {
   process.exit(1)
 }
 
-const compiled = ts.transpileModule(
-  `${match[0]}\nmodule.exports = { parseBearerToken }\n`,
-  {
-    compilerOptions: {
-      module: ts.ModuleKind.CommonJS,
-      target: ts.ScriptTarget.ES2022
-    }
+const compiled = ts.transpileModule(`${match[0]}\nmodule.exports = { parseBearerToken }\n`, {
+  compilerOptions: {
+    module: ts.ModuleKind.CommonJS,
+    target: ts.ScriptTarget.ES2022
   }
-).outputText
+}).outputText
 
 const moduleShim = { exports: {} }
 const exportsShim = moduleShim.exports
@@ -30,11 +27,11 @@ const exportsShim = moduleShim.exports
 new Function('module', 'exports', compiled)(moduleShim, exportsShim)
 
 const { parseBearerToken } = moduleShim.exports
-const token = 'HHAzPYwIXcv1qKPwQiBEsSE_f1rBVr8a37--x-5HXk4'
+const token = 'sample_token-with-mixed-characters'
 const actual = parseBearerToken(`Bearer ${token}`)
 
 if (actual !== token) {
-  console.error(`FAIL: expected parsed token to equal input token, got "${actual}"`)
+  console.error('FAIL: unexpected parsed token')
   process.exit(1)
 }
 

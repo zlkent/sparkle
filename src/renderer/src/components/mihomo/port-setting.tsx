@@ -1,3 +1,5 @@
+import { Button, Input, Switch } from '@heroui/react'
+
 import React, { useState } from 'react'
 import SettingCard from '../base/base-setting-card'
 import SettingItem from '../base/base-setting-item'
@@ -7,7 +9,6 @@ import { useControledMihomoConfig } from '@renderer/hooks/use-controled-mihomo-c
 import { restartCore, startSubStoreBackendServer, triggerSysProxy } from '@renderer/utils/ipc'
 import { useAppConfig } from '@renderer/hooks/use-app-config'
 import { platform } from '@renderer/utils/init'
-import { Button, Input, Switch } from '@heroui/react'
 import { FaNetworkWired } from 'react-icons/fa'
 import InterfaceModal from '@renderer/components/mihomo/interface-modal'
 
@@ -38,8 +39,12 @@ const PortSetting: React.FC = () => {
   const [authenticationInput, setAuthenticationInput] = useState(authentication)
   const [skipAuthPrefixesInput, setSkipAuthPrefixesInput] = useState(skipAuthPrefixes)
   const [lanOpen, setLanOpen] = useState(false)
-
-  const parseAuth = (item: string): { part1: string; part2: string } => {
+  const parseAuth = (
+    item: string
+  ): {
+    part1: string
+    part2: string
+  } => {
     const [user = '', pass = ''] = item.split(':')
     return { part1: user, part2: pass }
   }
@@ -63,15 +68,12 @@ const PortSetting: React.FC = () => {
   return (
     <>
       {lanOpen && <InterfaceModal onClose={() => setLanOpen(false)} />}
-      <SettingCard title="端口设置">
-        <SettingItem title="混合端口" divider>
+      <SettingCard header="端口设置">
+        <SettingItem compatKey="legacy" title="混合端口" divider>
           <div className="flex">
             {mixedPortInput !== mixedPort && (
               <Button
                 size="sm"
-                color="primary"
-                className="mr-2"
-                isDisabled={hasPortConflict()}
                 onPress={async () => {
                   await onChangeNeedRestart({ 'mixed-port': mixedPortInput })
                   await startSubStoreBackendServer()
@@ -79,149 +81,164 @@ const PortSetting: React.FC = () => {
                     triggerSysProxy(true, onlyActiveDevice)
                   }
                 }}
+                variant="primary"
+                data-color="primary"
+                className="mr-2"
+                isDisabled={hasPortConflict()}
               >
                 确认
               </Button>
             )}
             <Input
-              size="sm"
               type="number"
-              className="w-25"
               value={mixedPortInput.toString()}
               max={65535}
               min={0}
-              onValueChange={(v) => {
+              onChange={(event) => {
+                const v = event.target.value
                 setMixedPortInput(parseInt(v) || 0)
               }}
+              className="w-25"
+              fullWidth
             />
           </div>
         </SettingItem>
-        <SettingItem title="Socks 端口" divider>
+        <SettingItem compatKey="legacy" title="Socks 端口" divider>
           <div className="flex">
             {socksPortInput !== socksPort && (
               <Button
                 size="sm"
-                color="primary"
-                className="mr-2"
-                isDisabled={hasPortConflict()}
                 onPress={() => {
                   onChangeNeedRestart({ 'socks-port': socksPortInput })
                 }}
+                variant="primary"
+                data-color="primary"
+                className="mr-2"
+                isDisabled={hasPortConflict()}
               >
                 确认
               </Button>
             )}
             <Input
-              size="sm"
               type="number"
-              className="w-25"
               value={socksPortInput.toString()}
               max={65535}
               min={0}
-              onValueChange={(v) => {
+              onChange={(event) => {
+                const v = event.target.value
                 setSocksPortInput(parseInt(v) || 0)
               }}
+              className="w-25"
+              fullWidth
             />
           </div>
         </SettingItem>
-        <SettingItem title="Http 端口" divider>
+        <SettingItem compatKey="legacy" title="Http 端口" divider>
           <div className="flex">
             {httpPortInput !== httpPort && (
               <Button
                 size="sm"
-                color="primary"
-                className="mr-2"
-                isDisabled={hasPortConflict()}
                 onPress={() => {
                   onChangeNeedRestart({ port: httpPortInput })
                 }}
+                variant="primary"
+                data-color="primary"
+                className="mr-2"
+                isDisabled={hasPortConflict()}
               >
                 确认
               </Button>
             )}
             <Input
-              size="sm"
               type="number"
-              className="w-25"
               value={httpPortInput.toString()}
               max={65535}
               min={0}
-              onValueChange={(v) => {
+              onChange={(event) => {
+                const v = event.target.value
                 setHttpPortInput(parseInt(v) || 0)
               }}
+              className="w-25"
+              fullWidth
             />
           </div>
         </SettingItem>
         {platform !== 'win32' && (
-          <SettingItem title="Redir 端口" divider>
+          <SettingItem compatKey="legacy" title="Redir 端口" divider>
             <div className="flex">
               {redirPortInput !== redirPort && (
                 <Button
                   size="sm"
-                  color="primary"
-                  className="mr-2"
-                  isDisabled={hasPortConflict()}
                   onPress={() => {
                     onChangeNeedRestart({ 'redir-port': redirPortInput })
                   }}
+                  variant="primary"
+                  data-color="primary"
+                  className="mr-2"
+                  isDisabled={hasPortConflict()}
                 >
                   确认
                 </Button>
               )}
               <Input
-                size="sm"
                 type="number"
-                className="w-25"
                 value={redirPortInput.toString()}
                 max={65535}
                 min={0}
-                onValueChange={(v) => {
+                onChange={(event) => {
+                  const v = event.target.value
                   setRedirPortInput(parseInt(v) || 0)
                 }}
+                className="w-25"
+                fullWidth
               />
             </div>
           </SettingItem>
         )}
         {platform === 'linux' && (
-          <SettingItem title="TProxy 端口" divider>
+          <SettingItem compatKey="legacy" title="TProxy 端口" divider>
             <div className="flex">
               {tproxyPortInput !== tproxyPort && (
                 <Button
                   size="sm"
-                  color="primary"
-                  className="mr-2"
-                  isDisabled={hasPortConflict()}
                   onPress={() => {
                     onChangeNeedRestart({ 'tproxy-port': tproxyPortInput })
                   }}
+                  variant="primary"
+                  data-color="primary"
+                  className="mr-2"
+                  isDisabled={hasPortConflict()}
                 >
                   确认
                 </Button>
               )}
               <Input
-                size="sm"
                 type="number"
-                className="w-25"
                 value={tproxyPortInput.toString()}
                 max={65535}
                 min={0}
-                onValueChange={(v) => {
+                onChange={(event) => {
+                  const v = event.target.value
                   setTproxyPortInput(parseInt(v) || 0)
                 }}
+                className="w-25"
+                fullWidth
               />
             </div>
           </SettingItem>
         )}
         <SettingItem
+          compatKey="legacy"
           title="允许局域网连接"
           actions={
             <Button
               size="sm"
               isIconOnly
-              variant="light"
               onPress={() => {
                 setLanOpen(true)
               }}
+              variant="ghost"
+              data-color="default"
             >
               <FaNetworkWired className="text-lg" />
             </Button>
@@ -231,21 +248,29 @@ const PortSetting: React.FC = () => {
           <Switch
             size="sm"
             isSelected={allowLan}
-            onValueChange={(v) => {
+            onChange={(v) => {
               onChangeNeedRestart({ 'allow-lan': v })
             }}
-          />
+            aria-label="允许局域网连接"
+          >
+            <Switch.Content>
+              <Switch.Control>
+                <Switch.Thumb />
+              </Switch.Control>
+            </Switch.Content>
+          </Switch>
         </SettingItem>
         {allowLan && (
           <>
-            <SettingItem title="允许连接的 IP 段">
+            <SettingItem compatKey="legacy" title="允许连接的 IP 段">
               {lanAllowedIpsInput.join('') !== lanAllowedIps.join('') && (
                 <Button
                   size="sm"
-                  color="primary"
                   onPress={() => {
                     onChangeNeedRestart({ 'lan-allowed-ips': lanAllowedIpsInput })
                   }}
+                  variant="primary"
+                  data-color="primary"
                 >
                   确认
                 </Button>
@@ -256,14 +281,15 @@ const PortSetting: React.FC = () => {
               onChange={(items) => setLanAllowedIpsInput(items as string[])}
               placeholder="IP 段"
             />
-            <SettingItem title="禁止连接的 IP 段">
+            <SettingItem compatKey="legacy" title="禁止连接的 IP 段">
               {lanDisallowedIpsInput.join('') !== lanDisallowedIps.join('') && (
                 <Button
                   size="sm"
-                  color="primary"
                   onPress={() => {
                     onChangeNeedRestart({ 'lan-disallowed-ips': lanDisallowedIpsInput })
                   }}
+                  variant="primary"
+                  data-color="primary"
                 >
                   确认
                 </Button>
@@ -276,12 +302,13 @@ const PortSetting: React.FC = () => {
             />
           </>
         )}
-        <SettingItem title="用户验证">
+        <SettingItem compatKey="legacy" title="用户验证">
           {authenticationInput.join() !== authentication.join() && (
             <Button
               size="sm"
-              color="primary"
               onPress={() => onChangeNeedRestart({ authentication: authenticationInput })}
+              variant="primary"
+              data-color="primary"
             >
               确认
             </Button>
@@ -295,14 +322,15 @@ const PortSetting: React.FC = () => {
           parse={parseAuth}
           format={formatAuth}
         />
-        <SettingItem title="允许跳过验证的 IP 段">
+        <SettingItem compatKey="legacy" title="允许跳过验证的 IP 段">
           {skipAuthPrefixesInput.join('') !== skipAuthPrefixes.join('') && (
             <Button
               size="sm"
-              color="primary"
               onPress={() => {
                 onChangeNeedRestart({ 'skip-auth-prefixes': skipAuthPrefixesInput })
               }}
+              variant="primary"
+              data-color="primary"
             >
               确认
             </Button>

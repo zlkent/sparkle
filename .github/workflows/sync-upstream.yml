@@ -71,6 +71,7 @@ jobs:
             -m "同步：适配上游 Sparkle ${{ steps.upstream.outputs.short_sha }}"
           status=$?
           git diff --name-only --diff-filter=U > merge-conflicts.txt
+          git rev-parse --verify MERGE_HEAD || exit 1
           if [ "$status" -eq 0 ]; then
             echo 'result=clean' >> "$GITHUB_OUTPUT"
           else
@@ -79,7 +80,7 @@ jobs:
           exit 0
 
       - name: Adapt fork customizations with Codex
-        if: steps.upstream.outputs.changed == 'true'
+        if: steps.merge.outputs.result == 'conflict'
         uses: openai/codex-action@v1
         with:
           openai-api-key: ${{ secrets.OPENAI_API_KEY }}
@@ -101,14 +102,23 @@ jobs:
             Resolve every merge conflict, including modify/delete conflicts. Do not use a blanket
             ours/theirs strategy: update the custom code to the current upstream APIs and preserve
             compatible upstream behavior. Do not remove the extension API or its regression scripts.
-            Do not edit .github/workflows/sync-upstream.yml. Do not commit. Stage every resolved file
-            with git add so the merge can be committed later.
+            Do not edit .github/workflows or commit. Remove obsolete files explicitly. Stage
+            resolutions with git add when permitted. The workflow stages edited files as well.
 
       - name: Require a fully resolved merge
         if: steps.upstream.outputs.changed == 'true'
         shell: bash
         run: |
-          if git diff --name-only --diff-filter=U | grep -q .; then
+          # Leave untouched modify/delete conflicts unresolved instead of silently restoring files.
+          git diff --name-only --diff-filter=U -z | while IFS= read -r -d '' file; do
+            if [[ ! -e "$file" ]]; then
+              git add -u -- "$file"
+            elif git cat-file -e ":2:$file" 2>/dev/null && git cat-file -e ":3:$file" 2>/dev/null; then
+              git add -- "$file"
+            fi
+          done
+          git diff --cached --check
+          if [[ -n "$(git ls-files -u)" ]]; then
             echo 'Codex left unresolved merge entries:' >&2
             git diff --name-only --diff-filter=U >&2
             exit 1
@@ -131,7 +141,7 @@ jobs:
 
       - name: Install merged dependencies
         if: steps.upstream.outputs.changed == 'true'
-        run: CI=true pnpm install --frozen-lockfile
+        run: CI=true pnpm install --frozen-lockfile --ignore-scripts
 
       - name: Capture initial validation failures
         id: initial-validation
@@ -143,7 +153,8 @@ jobs:
             pnpm typecheck &&
               node scripts/check-ext-api-bearer-parse.mjs &&
               node scripts/check-ext-api-origin-fallback.mjs &&
-              node scripts/check-ext-api-token-visibility.mjs
+              node scripts/check-ext-api-token-visibility.mjs &&
+              node scripts/check-ext-api-http.mjs
           } 2>&1 | tee validation.log
           status=${PIPESTATUS[0]}
           if [ "$status" -eq 0 ]; then
@@ -167,7 +178,7 @@ jobs:
             The upstream adaptation is complete but validation failed. Read validation.log, then fix
             only the reported failures while preserving the latest upstream behavior and all fork
             browser extension API functionality. Do not weaken, delete, or bypass checks. Do not edit
-            .github/workflows/sync-upstream.yml. Do not commit. Stage changed source files with git add.
+            .github/workflows. Do not commit. The workflow will stage changed source files.
 
       - name: Verify adapted source
         if: steps.upstream.outputs.changed == 'true'
@@ -176,6 +187,7 @@ jobs:
           node scripts/check-ext-api-bearer-parse.mjs
           node scripts/check-ext-api-origin-fallback.mjs
           node scripts/check-ext-api-token-visibility.mjs
+          node scripts/check-ext-api-http.mjs
           git diff --check
 
       - name: Commit and push verified adaptation
@@ -183,7 +195,8 @@ jobs:
         if: steps.upstream.outputs.changed == 'true' && inputs.dry_run != true && (inputs.publish == true || vars.AUTO_PUBLISH == 'true')
         shell: bash
         run: |
-          git add -A
+          git add -A -- . ':!merge-conflicts.txt' ':!validation.log'
+          git diff --cached --check
           git commit -m "同步：适配上游 Sparkle ${{ steps.upstream.outputs.short_sha }}"
           git push origin HEAD:master
           echo 'result=pushed' >> "$GITHUB_OUTPUT"
@@ -192,7 +205,7 @@ jobs:
         if: steps.push.outputs.result == 'pushed'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run build.yml --ref master
+        run: gh workflow run rolling.yml --ref master
 
       - name: Upload adaptation diagnostics
         if: always() && steps.upstream.outputs.changed == 'true'

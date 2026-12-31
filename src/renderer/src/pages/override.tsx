@@ -1,24 +1,10 @@
-import {
-  Button,
-  Divider,
-  Dropdown,
-  DropdownItem,
-  DropdownMenu,
-  DropdownTrigger,
-  Input
-} from '@heroui/react'
+import { Button, InputGroup, Spinner, Separator, Dropdown, Label } from '@heroui/react'
+
 import BasePage from '@renderer/components/base/base-page'
 import { getFilePath, readTextFile } from '@renderer/utils/ipc'
 import { useEffect, useRef, useState } from 'react'
 import { MdContentPaste } from 'react-icons/md'
-import {
-  DndContext,
-  closestCenter,
-  PointerSensor,
-  useSensor,
-  useSensors,
-  DragEndEvent
-} from '@dnd-kit/core'
+import { DndContext, closestCenter, DragEndEvent } from '@dnd-kit/core'
 import { SortableContext } from '@dnd-kit/sortable'
 import { useOverrideConfig } from '@renderer/hooks/use-override-config'
 import OverrideItem from '@renderer/components/override/override-item'
@@ -26,6 +12,8 @@ import EditInfoModal from '@renderer/components/override/edit-info-modal'
 import { FaPlus } from 'react-icons/fa6'
 import { HiOutlineDocumentText } from 'react-icons/hi'
 import { RiArchiveLine } from 'react-icons/ri'
+import { useCardDndSensors } from '@renderer/hooks/use-card-dnd-sensors'
+import { notify } from '@renderer/utils/notification'
 
 const emptyItems: OverrideItem[] = []
 
@@ -46,13 +34,7 @@ const Override: React.FC = () => {
   const [url, setUrl] = useState('')
   const [showEditModal, setShowEditModal] = useState(false)
   const [editingItem, setEditingItem] = useState<OverrideItem | null>(null)
-  const sensors = useSensors(
-    useSensor(PointerSensor, {
-      activationConstraint: {
-        distance: 2
-      }
-    })
-  )
+  const sensors = useCardDndSensors()
   const isProcessingDrop = useRef(false)
   const handleImport = async (): Promise<void> => {
     setImporting(true)
@@ -78,8 +60,10 @@ const Override: React.FC = () => {
         const newOrder = sortedItems.slice()
         const activeIndex = newOrder.findIndex((item) => item.id === active.id)
         const overIndex = newOrder.findIndex((item) => item.id === over.id)
-        newOrder.splice(activeIndex, 1)
-        newOrder.splice(overIndex, 0, itemsArray[activeIndex])
+        if (activeIndex === -1 || overIndex === -1) return
+        const [activeItem] = newOrder.splice(activeIndex, 1)
+        if (!activeItem) return
+        newOrder.splice(overIndex, 0, activeItem)
         setSortedItems(newOrder)
         await setOverrideConfig({ items: newOrder })
       }
@@ -95,6 +79,15 @@ const Override: React.FC = () => {
     pageRef.current?.addEventListener('dragleave', (e) => {
       e.preventDefault()
       e.stopPropagation()
+      const rect = pageRef.current?.getBoundingClientRect()
+      if (
+        rect &&
+        e.clientX >= rect.left &&
+        e.clientX <= rect.right &&
+        e.clientY >= rect.top &&
+        e.clientY <= rect.bottom
+      )
+        return
       setFileOver(false)
     })
     pageRef.current?.addEventListener('drop', async (event) => {
@@ -102,8 +95,9 @@ const Override: React.FC = () => {
       event.stopPropagation()
       if (isProcessingDrop.current) return
       isProcessingDrop.current = true
-      if (event.dataTransfer?.files) {
-        const file = event.dataTransfer.files[0]
+      const dataTransfer = event.dataTransfer
+      const file = dataTransfer?.files[0]
+      if (file) {
         if (
           file.name.endsWith('.js') ||
           file.name.endsWith('.yml') ||
@@ -123,10 +117,32 @@ const Override: React.FC = () => {
               ext: file.name.endsWith('.js') ? 'js' : 'yaml'
             })
           } catch (e) {
-            alert('文件导入失败' + e)
+            notify('文件导入失败' + e, { variant: 'danger' })
           }
         } else {
-          alert('不支持的文件类型')
+          notify('不支持的文件类型', { variant: 'danger' })
+        }
+      } else {
+        const droppedUrl =
+          dataTransfer
+            ?.getData('text/uri-list')
+            .split(/\r?\n/)
+            .find((value) => value && !value.startsWith('#')) ||
+          dataTransfer?.getData('text/plain').trim()
+        try {
+          const urlObj = new URL(droppedUrl || '')
+          if (urlObj.protocol !== 'http:' && urlObj.protocol !== 'https:') throw new Error()
+          setEditingItem({
+            id: '',
+            name: '',
+            type: 'remote',
+            url: droppedUrl,
+            ext: urlObj.pathname.endsWith('.js') ? 'js' : 'yaml',
+            updated: Date.now()
+          })
+          setShowEditModal(true)
+        } catch {
+          notify('未检测到有效的覆写链接', { variant: 'danger' })
         }
       }
       isProcessingDrop.current = false
@@ -147,149 +163,184 @@ const Override: React.FC = () => {
     <BasePage
       ref={pageRef}
       title="覆写"
+      contentClassName="no-scrollbar"
       header={
         <>
           <Button
             size="sm"
-            variant="light"
-            title="使用文档"
             isIconOnly
-            className="app-nodrag"
             onPress={() => {
               open('https://mihomo.party/docs/guide/override')
             }}
+            variant="ghost"
+            data-color="default"
+            className="app-nodrag"
           >
             <HiOutlineDocumentText className="text-lg" />
           </Button>
           <Button
-            className="app-nodrag"
-            title="常用覆写仓库"
             isIconOnly
-            variant="light"
             size="sm"
             onPress={() => {
               open('https://github.com/mihomo-party-org/override-hub')
             }}
+            variant="ghost"
+            data-color="default"
+            className="app-nodrag"
           >
             <RiArchiveLine className="text-lg" />
           </Button>
         </>
       }
     >
-      <div className="sticky top-0 z-40 bg-background">
+      <div className="sticky top-0 z-40">
         <div className="flex p-2">
-          <Input
-            size="sm"
-            value={url}
-            onValueChange={setUrl}
-            endContent={
-              <Button
-                size="sm"
-                isIconOnly
-                variant="light"
-                onPress={() => {
-                  navigator.clipboard.readText().then((text) => {
-                    setUrl(text)
-                  })
-                }}
-              >
-                <MdContentPaste className="text-lg" />
-              </Button>
-            }
-          />
+          <InputGroup fullWidth>
+            <InputGroup.Input value={url} onChange={(event) => setUrl(event.target.value)} />
+            <InputGroup.Suffix>
+              {
+                <Button
+                  size="sm"
+                  isIconOnly
+                  onPress={() => {
+                    navigator.clipboard.readText().then((text) => {
+                      setUrl(text)
+                    })
+                  }}
+                  variant="ghost"
+                  data-color="default"
+                >
+                  <MdContentPaste className="text-lg" />
+                </Button>
+              }
+            </InputGroup.Suffix>
+          </InputGroup>
           <Button
             size="sm"
-            color="primary"
-            className="ml-2"
-            isDisabled={url === ''}
-            isLoading={importing}
             onPress={handleImport}
+            variant="primary"
+            data-color="primary"
+            className="ml-2"
+            isPending={importing}
+            isDisabled={url === '' || importing}
           >
-            导入
+            {importing ? <Spinner size="sm" color="current" /> : null}导入
           </Button>
           <Dropdown>
-            <DropdownTrigger>
-              <Button className="ml-2" size="sm" isIconOnly color="primary">
+            <>
+              <Button size="sm" isIconOnly variant="primary" data-color="primary" className="ml-2">
                 <FaPlus />
               </Button>
-            </DropdownTrigger>
-            <DropdownMenu
-              onAction={async (key) => {
-                if (key === 'open') {
-                  try {
-                    const files = await getFilePath(['js', 'yaml'])
-                    if (files?.length) {
-                      const content = await readTextFile(files[0])
-                      const fileName = files[0].split('/').pop()?.split('\\').pop()
-                      await addOverrideItem({
-                        name: fileName,
-                        type: 'local',
-                        file: content,
-                        ext: fileName?.endsWith('.js') ? 'js' : 'yaml'
-                      })
+            </>
+            <Dropdown.Popover>
+              <Dropdown.Menu
+                onAction={async (key) => {
+                  if (key === 'open') {
+                    try {
+                      const files = await getFilePath(['js', 'yaml'])
+                      if (files?.length) {
+                        const content = await readTextFile(files[0])
+                        const fileName = files[0].split('/').pop()?.split('\\').pop()
+                        await addOverrideItem({
+                          name: fileName,
+                          type: 'local',
+                          file: content,
+                          ext: fileName?.endsWith('.js') ? 'js' : 'yaml'
+                        })
+                      }
+                    } catch (e) {
+                      notify(e, { variant: 'danger' })
                     }
-                  } catch (e) {
-                    alert(e)
+                  } else if (key === 'new-yaml') {
+                    await addOverrideItem({
+                      name: '\u65B0\u5EFA YAML',
+                      type: 'local',
+                      file: '# https://mihomo.party/docs/guide/override/yaml',
+                      ext: 'yaml'
+                    })
+                  } else if (key === 'new-js') {
+                    await addOverrideItem({
+                      name: '\u65B0\u5EFA JS',
+                      type: 'local',
+                      file: '// https://mihomo.party/docs/guide/override/javascript\nfunction main(config) {\n  return config\n}',
+                      ext: 'js'
+                    })
+                  } else if (key === 'import') {
+                    const newRemoteOverride: OverrideItem = {
+                      id: '',
+                      name: '',
+                      type: 'remote',
+                      url: '',
+                      ext: 'yaml',
+                      updated: Date.now()
+                    }
+                    setEditingItem(newRemoteOverride)
+                    setShowEditModal(true)
                   }
-                } else if (key === 'new-yaml') {
-                  await addOverrideItem({
-                    name: '新建 YAML',
-                    type: 'local',
-                    file: '# https://mihomo.party/docs/guide/override/yaml',
-                    ext: 'yaml'
-                  })
-                } else if (key === 'new-js') {
-                  await addOverrideItem({
-                    name: '新建 JS',
-                    type: 'local',
-                    file: '// https://mihomo.party/docs/guide/override/javascript\nfunction main(config) {\n  return config\n}',
-                    ext: 'js'
-                  })
-                } else if (key === 'import') {
-                  const newRemoteOverride: OverrideItem = {
-                    id: '',
-                    name: '',
-                    type: 'remote',
-                    url: '',
-                    ext: 'yaml',
-                    updated: Date.now()
-                  }
-                  setEditingItem(newRemoteOverride)
-                  setShowEditModal(true)
-                }
-              }}
-            >
-              <DropdownItem key="open">打开本地覆写</DropdownItem>
-              <DropdownItem key="import">导入远程覆写</DropdownItem>
-              <DropdownItem key="new-yaml">新建 YAML</DropdownItem>
-              <DropdownItem key="new-js">新建 JavaScript</DropdownItem>
-            </DropdownMenu>
+                }}
+              >
+                <Dropdown.Item
+                  key="open"
+                  id="open"
+                  className="app-dropdown-item"
+                  textValue="打开本地覆写"
+                >
+                  <Label>打开本地覆写</Label>
+                </Dropdown.Item>
+                <Dropdown.Item
+                  key="import"
+                  id="import"
+                  className="app-dropdown-item"
+                  textValue="导入远程覆写"
+                >
+                  <Label>导入远程覆写</Label>
+                </Dropdown.Item>
+                <Dropdown.Item
+                  key="new-yaml"
+                  id="new-yaml"
+                  className="app-dropdown-item"
+                  textValue="新建 YAML"
+                >
+                  <Label>新建 YAML</Label>
+                </Dropdown.Item>
+                <Dropdown.Item
+                  key="new-js"
+                  id="new-js"
+                  className="app-dropdown-item"
+                  textValue="新建 JavaScript"
+                >
+                  <Label>新建 JavaScript</Label>
+                </Dropdown.Item>
+              </Dropdown.Menu>
+            </Dropdown.Popover>
           </Dropdown>
         </div>
-        <Divider />
+        <Separator />
       </div>
-      <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
-        <div
-          className={`${fileOver ? 'blur-sm' : ''} grid sm:grid-cols-2 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2 m-2`}
-        >
-          <SortableContext
-            items={sortedItems.map((item) => {
-              return item.id
-            })}
+      <div style={{ overflowX: 'clip' }}>
+        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+          <div
+            className={`${fileOver ? 'blur-sm' : ''} grid sm:grid-cols-2 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2 m-2`}
           >
-            {sortedItems.map((item) => (
-              <OverrideItem
-                key={item.id}
-                addOverrideItem={addOverrideItem}
-                removeOverrideItem={removeOverrideItem}
-                mutateOverrideConfig={mutateOverrideConfig}
-                updateOverrideItem={updateOverrideItem}
-                info={item}
-              />
-            ))}
-          </SortableContext>
-        </div>
-      </DndContext>
+            <SortableContext
+              items={sortedItems.map((item) => {
+                return item.id
+              })}
+            >
+              {sortedItems.map((item) => (
+                <OverrideItem
+                  key={item.id}
+                  addOverrideItem={addOverrideItem}
+                  removeOverrideItem={removeOverrideItem}
+                  mutateOverrideConfig={mutateOverrideConfig}
+                  updateOverrideItem={updateOverrideItem}
+                  info={item}
+                />
+              ))}
+            </SortableContext>
+          </div>
+        </DndContext>
+      </div>
       {showEditModal && editingItem && (
         <EditInfoModal
           item={editingItem}

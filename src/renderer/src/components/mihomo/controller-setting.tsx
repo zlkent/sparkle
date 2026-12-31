@@ -1,7 +1,8 @@
+import { Button, Input, Tooltip, InputGroup, Spinner, Select, Switch, ListBox } from '@heroui/react'
+
 import React, { useState } from 'react'
 import SettingCard from '../base/base-setting-card'
 import SettingItem from '../base/base-setting-item'
-import { Button, Input, Select, SelectItem, Switch, Tooltip } from '@heroui/react'
 import { mihomoUpgradeUI, restartCore } from '@renderer/utils/ipc'
 import { useControledMihomoConfig } from '@renderer/hooks/use-controled-mihomo-config'
 import EditableList from '../base/base-list-editor'
@@ -9,6 +10,7 @@ import { IoMdCloudDownload, IoMdRefresh } from 'react-icons/io'
 import { HiExternalLink } from 'react-icons/hi'
 import { AiOutlineEye, AiOutlineEyeInvisible } from 'react-icons/ai'
 import { isValidListenAddress } from '@renderer/utils/validate'
+import { notify } from '@renderer/utils/notification'
 
 const ControllerSetting: React.FC = () => {
   const { controledMihomoConfig, patchControledMihomoConfig } = useControledMihomoConfig()
@@ -41,9 +43,9 @@ const ControllerSetting: React.FC = () => {
     try {
       setUpgrading(true)
       await mihomoUpgradeUI()
-      new Notification('面板更新成功')
+      notify('面板更新成功', { variant: 'success' })
     } catch (e) {
-      alert(e)
+      notify(e, { variant: 'danger' })
     } finally {
       setUpgrading(false)
     }
@@ -63,56 +65,58 @@ const ControllerSetting: React.FC = () => {
   }
 
   return (
-    <SettingCard title="外部控制器">
-      <SettingItem title="监听地址" divider={externalController !== ''}>
+    <SettingCard header="外部控制器">
+      <SettingItem compatKey="legacy" title="监听地址" divider={externalController !== ''}>
         <div className="flex">
           {externalControllerInput != externalController && !externalControllerError && (
             <Button
               size="sm"
-              color="primary"
-              className="mr-2"
-              isDisabled={!!externalControllerError}
               onPress={() => {
                 onChangeNeedRestart({
                   'external-controller': externalControllerInput
                 })
               }}
+              variant="primary"
+              data-color="primary"
+              className="mr-2"
+              isDisabled={!!externalControllerError}
             >
               确认
             </Button>
           )}
-          <Tooltip
-            content={externalControllerError}
-            placement="right"
-            isOpen={!!externalControllerError}
-            showArrow={true}
-            color="danger"
-            offset={10}
-          >
-            <Input
-              size="sm"
-              className={`w-50 ${externalControllerError ? 'border-red-500 ring-1 ring-red-500 rounded-lg' : ''}`}
-              value={externalControllerInput}
-              onValueChange={(v) => {
-                setExternalControllerInput(v)
-                const r = isValidListenAddress(v)
-                setExternalControllerError(r.ok ? null : (r.error ?? '格式错误'))
-              }}
-            />
+          <Tooltip isOpen={!!externalControllerError} delay={0}>
+            <Tooltip.Trigger className="block w-50">
+              <Input
+                value={externalControllerInput}
+                onChange={(event) => {
+                  const v = event.target.value
+                  setExternalControllerInput(v)
+                  const r = isValidListenAddress(v)
+                  setExternalControllerError(r.ok ? null : (r.error ?? '格式错误'))
+                }}
+                className={`w-50 ${externalControllerError ? 'border-red-500 ring-1 ring-red-500 rounded-lg' : ''}`}
+                fullWidth
+              />
+            </Tooltip.Trigger>
+            <Tooltip.Content placement="right" showArrow={true} offset={10} data-color="danger">
+              <Tooltip.Arrow />
+              {externalControllerError}
+            </Tooltip.Content>
           </Tooltip>
         </div>
       </SettingItem>
       {externalController && externalController !== '' && (
         <>
           <SettingItem
+            compatKey="legacy"
             title="访问密钥"
             actions={
               <Button
                 size="sm"
                 isIconOnly
-                title="生成密钥"
-                variant="light"
                 onPress={() => setSecretInput(generateRandomString(32))}
+                variant="ghost"
+                data-color="default"
               >
                 <IoMdRefresh className="text-lg" />
               </Button>
@@ -123,70 +127,83 @@ const ControllerSetting: React.FC = () => {
               {secretInput != secret && (
                 <Button
                   size="sm"
-                  color="primary"
-                  className="mr-2"
                   onPress={() => {
                     onChangeNeedRestart({ secret: secretInput })
                   }}
+                  variant="primary"
+                  data-color="primary"
+                  className="mr-2"
                 >
                   确认
                 </Button>
               )}
-              <Input
-                size="sm"
-                type={showPassword ? 'text' : 'password'}
-                className="w-50"
-                value={secretInput}
-                onValueChange={setSecretInput}
-                startContent={
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword((prev) => !prev)}
-                    className="text-gray-500 hover:text-gray-700"
-                  >
-                    {showPassword ? (
-                      <AiOutlineEyeInvisible className="w-4 h-4" />
-                    ) : (
-                      <AiOutlineEye className="w-4 h-4" />
-                    )}
-                  </button>
-                }
-              />
+              <InputGroup className="w-50" fullWidth>
+                <InputGroup.Prefix>
+                  {
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      className="text-gray-500 hover:text-gray-700"
+                    >
+                      {showPassword ? (
+                        <AiOutlineEyeInvisible className="w-4 h-4" />
+                      ) : (
+                        <AiOutlineEye className="w-4 h-4" />
+                      )}
+                    </button>
+                  }
+                </InputGroup.Prefix>
+                <InputGroup.Input
+                  type={showPassword ? 'text' : 'password'}
+                  value={secretInput}
+                  onChange={(event) => setSecretInput(event.target.value)}
+                />
+              </InputGroup>
             </div>
           </SettingItem>
-          <SettingItem title="启用控制器面板" divider>
+          <SettingItem compatKey="legacy" title="启用控制器面板" divider>
             <Switch
               size="sm"
               isSelected={enableExternalUi}
-              onValueChange={(v) => {
+              onChange={(v) => {
                 setEnableExternalUi(v)
                 onChangeNeedRestart({
                   'external-ui': v ? 'ui' : undefined
                 })
               }}
-            />
+              aria-label="启用控制器面板"
+            >
+              <Switch.Content>
+                <Switch.Control>
+                  <Switch.Thumb />
+                </Switch.Control>
+              </Switch.Content>
+            </Switch>
           </SettingItem>
           {enableExternalUi && (
             <SettingItem
+              compatKey="legacy"
               title="控制器面板"
               actions={
                 <>
                   <Button
                     size="sm"
                     isIconOnly
-                    title="更新面板"
-                    variant="light"
-                    isLoading={upgrading}
                     onPress={upgradeUI}
+                    variant="ghost"
+                    data-color="default"
+                    isPending={upgrading}
+                    isDisabled={upgrading}
                   >
-                    <IoMdCloudDownload className="text-lg" />
+                    {upgrading ? (
+                      <Spinner size="sm" color="current" />
+                    ) : (
+                      <IoMdCloudDownload className="text-lg" />
+                    )}
                   </Button>
                   <Button
-                    title="在浏览器中打开"
                     isIconOnly
                     size="sm"
-                    className="app-nodrag"
-                    variant="light"
                     onPress={() => {
                       const controller = externalController.startsWith(':')
                         ? `127.0.0.1${externalController}`
@@ -215,6 +232,9 @@ const ControllerSetting: React.FC = () => {
                         }
                       }
                     }}
+                    variant="ghost"
+                    data-color="default"
+                    className="app-nodrag"
                   >
                     <HiExternalLink className="text-lg" />
                   </Button>
@@ -226,53 +246,86 @@ const ControllerSetting: React.FC = () => {
                 {externalUiUrlInput != externalUiUrl && (
                   <Button
                     size="sm"
-                    color="primary"
-                    className="mr-2"
                     onPress={() => {
                       onChangeNeedRestart({
                         'external-ui-url': externalUiUrlInput
                       })
                     }}
+                    variant="primary"
+                    data-color="primary"
+                    className="mr-2"
                   >
                     确认
                   </Button>
                 )}
                 <Select
-                  classNames={{ trigger: 'data-[hover=true]:bg-default-200' }}
-                  className="w-37.5"
-                  size="sm"
-                  selectedKeys={new Set([externalUiUrlInput])}
-                  disallowEmptySelection={true}
-                  onSelectionChange={(v) => {
-                    setExternalUiUrlInput(v.currentKey as string)
+                  aria-label="外部 UI 来源"
+                  className={['w-37.5'].filter(Boolean).join(' ')}
+                  data-size="sm"
+                  value={externalUiUrlInput ?? null}
+                  onChange={(v) => {
+                    setExternalUiUrlInput(v as string)
                   }}
                 >
-                  <SelectItem key="https://github.com/Zephyruso/zashboard/releases/latest/download/dist.zip">
-                    zashboard
-                  </SelectItem>
-                  <SelectItem key="https://github.com/MetaCubeX/metacubexd/archive/refs/heads/gh-pages.zip">
-                    metacubexd
-                  </SelectItem>
-                  <SelectItem key="https://github.com/MetaCubeX/Yacd-meta/archive/refs/heads/gh-pages.zip">
-                    yacd-meta
-                  </SelectItem>
-                  <SelectItem key="https://github.com/haishanh/yacd/archive/refs/heads/gh-pages.zip">
-                    yacd
-                  </SelectItem>
-                  <SelectItem key="https://github.com/MetaCubeX/Razord-meta/archive/refs/heads/gh-pages.zip">
-                    razord-meta
-                  </SelectItem>
+                  <Select.Trigger className="data-[hover=true]:bg-default-200">
+                    <Select.Value />
+                    <Select.Indicator />
+                  </Select.Trigger>
+                  <Select.Popover placement="bottom" shouldFlip containerPadding={56}>
+                    <ListBox>
+                      <ListBox.Item
+                        key="https://github.com/Zephyruso/zashboard/releases/latest/download/dist.zip"
+                        id="https://github.com/Zephyruso/zashboard/releases/latest/download/dist.zip"
+                        textValue="zashboard"
+                      >
+                        zashboard
+                        <ListBox.ItemIndicator />
+                      </ListBox.Item>
+                      <ListBox.Item
+                        key="https://github.com/MetaCubeX/metacubexd/archive/refs/heads/gh-pages.zip"
+                        id="https://github.com/MetaCubeX/metacubexd/archive/refs/heads/gh-pages.zip"
+                        textValue="metacubexd"
+                      >
+                        metacubexd
+                        <ListBox.ItemIndicator />
+                      </ListBox.Item>
+                      <ListBox.Item
+                        key="https://github.com/MetaCubeX/Yacd-meta/archive/refs/heads/gh-pages.zip"
+                        id="https://github.com/MetaCubeX/Yacd-meta/archive/refs/heads/gh-pages.zip"
+                        textValue="yacd-meta"
+                      >
+                        yacd-meta
+                        <ListBox.ItemIndicator />
+                      </ListBox.Item>
+                      <ListBox.Item
+                        key="https://github.com/haishanh/yacd/archive/refs/heads/gh-pages.zip"
+                        id="https://github.com/haishanh/yacd/archive/refs/heads/gh-pages.zip"
+                        textValue="yacd"
+                      >
+                        yacd
+                        <ListBox.ItemIndicator />
+                      </ListBox.Item>
+                      <ListBox.Item
+                        key="https://github.com/MetaCubeX/Razord-meta/archive/refs/heads/gh-pages.zip"
+                        id="https://github.com/MetaCubeX/Razord-meta/archive/refs/heads/gh-pages.zip"
+                        textValue="razord-meta"
+                      >
+                        razord-meta
+                        <ListBox.ItemIndicator />
+                      </ListBox.Item>
+                    </ListBox>
+                  </Select.Popover>
                 </Select>
               </div>
             </SettingItem>
           )}
-          <SettingItem title="CORS 配置"></SettingItem>
+          <SettingItem compatKey="legacy" title="CORS 配置"></SettingItem>
           <div className="flex flex-col space-y-2 mt-2"></div>
-          <SettingItem title="允许私有网络访问">
+          <SettingItem compatKey="legacy" title="允许私有网络访问">
             <Switch
               size="sm"
               isSelected={allowPrivateNetwork}
-              onValueChange={(v) => {
+              onChange={(v) => {
                 onChangeNeedRestart({
                   'external-controller-cors': {
                     ...externalControllerCors,
@@ -280,14 +333,20 @@ const ControllerSetting: React.FC = () => {
                   }
                 })
               }}
-            />
+              aria-label="允许私有网络访问"
+            >
+              <Switch.Content>
+                <Switch.Control>
+                  <Switch.Thumb />
+                </Switch.Control>
+              </Switch.Content>
+            </Switch>
           </SettingItem>
           <div className="mt-1"></div>
-          <SettingItem title="允许的来源">
+          <SettingItem compatKey="legacy" title="允许的来源">
             {allowOriginsInput.join(',') != initialAllowOrigins.join(',') && (
               <Button
                 size="sm"
-                color="primary"
                 onPress={() => {
                   const finalOrigins = allowOriginsInput.length == 0 ? ['*'] : allowOriginsInput
                   onChangeNeedRestart({
@@ -297,6 +356,8 @@ const ControllerSetting: React.FC = () => {
                     }
                   })
                 }}
+                variant="primary"
+                data-color="primary"
               >
                 确认
               </Button>

@@ -1,11 +1,9 @@
 import http from 'http'
 import crypto from 'crypto'
 import express from 'express'
-import { writeFile } from 'fs/promises'
 import { getAppConfig, patchAppConfig } from '../config'
 import { findAvailablePort } from './server'
-import { getConnectionCacheTimestamp, matchConnectionByHost } from '../core/connectionCache'
-import { logPath } from '../utils/dirs'
+import { setConnectionCacheEnabled, matchConnectionByHost } from '../core/connectionCache'
 
 export let extensionApiPort: number | undefined
 let extensionApiServer: http.Server | undefined
@@ -35,42 +33,17 @@ function safeEqual(a: string, b: string): boolean {
   return crypto.timingSafeEqual(aBuf, bBuf)
 }
 
-function sha256Prefix(value: string): string {
-  if (!value) return ''
-  return crypto.createHash('sha256').update(value).digest('hex').slice(0, 12)
-}
-
-async function logAuthFailure(meta: {
-  origin?: string
-  expectedLen: number
-  providedLen: number
-  expectedSha: string
-  providedSha: string
-}): Promise<void> {
-  try {
-    const line =
-      `[ExtApi]: 401 auth failed ` +
-      `origin=${meta.origin || '-'} ` +
-      `expectedLen=${meta.expectedLen} providedLen=${meta.providedLen} ` +
-      `expectedSha=${meta.expectedSha || '-'} providedSha=${meta.providedSha || '-'}\n`
-    await writeFile(logPath(), line, { flag: 'a' })
-  } catch {
-    // ignore
-  }
-}
-
 function extractHostname(urlOrHost: string): string {
   const trimmed = urlOrHost.trim()
   if (!trimmed) return ''
   try {
-    return new URL(trimmed).hostname
-  } catch {
-    // allow host-only input like "example.com" or "example.com:443"
-    try {
-      return new URL(`http://${trimmed}`).hostname
-    } catch {
-      return ''
+    if (trimmed.includes('://')) {
+      const url = new URL(trimmed)
+      return ['http:', 'https:'].includes(url.protocol) ? url.hostname : ''
     }
+    return new URL(`http://${trimmed}`).hostname
+  } catch {
+    return ''
   }
 }
 
@@ -105,39 +78,38 @@ function getCallerOrigin(req: express.Request): string | undefined {
   return normalizeOrigin(req.headers['x-sparkle-extension-origin'])
 }
 
-function isAllowedOrigin(origin: string | undefined, allowedOrigins: string[] | undefined): boolean {
+function isAllowedOrigin(
+  origin: string | undefined,
+  allowedOrigins: string[] | undefined
+): boolean {
   const allowlist = allowedOrigins?.map((o) => normalizeOrigin(o)).filter((o) => !!o) ?? []
   if (allowlist.length === 0) return true
   if (!origin) return false
   return allowlist.includes(origin)
 }
 
-export async function startExtensionApiServer(): Promise<void> {
+let pendingStart = Promise.resolve()
+
+export function startExtensionApiServer(): Promise<void> {
+  const next = pendingStart.then(startServer)
+  pendingStart = next.catch(() => {})
+  return next
+}
+
+async function startServer(): Promise<void> {
   await stopExtensionApiServer()
 
   const config = await getAppConfig()
   const enabled = !!config.extensionApiEnabled
   if (!enabled) return
 
-  const token = (config.extensionApiToken || '').trim()
-  if (!token) {
-    await patchAppConfig({ extensionApiToken: crypto.randomBytes(32).toString('base64url') })
+  const expectedToken =
+    config.extensionApiToken?.trim() || crypto.randomBytes(32).toString('base64url')
+  if (!config.extensionApiToken?.trim()) {
+    await patchAppConfig({ extensionApiToken: expectedToken })
   }
 
-  const configAfter = await getAppConfig(true)
-  const expectedToken = (configAfter.extensionApiToken || '').trim()
-  if (!expectedToken) return
-  try {
-    await writeFile(
-      logPath(),
-      `[ExtApi]: start port=${configAfter.extensionApiPort ?? 14123} tokenLen=${expectedToken.length} tokenSha=${sha256Prefix(expectedToken)}\n`,
-      { flag: 'a' }
-    )
-  } catch {
-    // ignore
-  }
-
-  const desiredPort = configAfter.extensionApiPort ?? 14123
+  const desiredPort = config.extensionApiPort ?? 14123
   const port = await findAvailablePort(desiredPort)
   if (port !== desiredPort) {
     await patchAppConfig({ extensionApiPort: port })
@@ -149,19 +121,23 @@ export async function startExtensionApiServer(): Promise<void> {
   app.use((req, res, next) => {
     res.setHeader('X-Sparkle-Ext-Api', '1')
 
+    res.setHeader('Cache-Control', 'no-store')
     const origin = getCallerOrigin(req)
-    const allowedOrigins = configAfter.extensionApiAllowedOrigins
+    const allowedOrigins = config.extensionApiAllowedOrigins
 
     if (!isAllowedOrigin(origin, allowedOrigins)) {
       res.status(403).json({ error: 'forbidden' })
       return
     }
 
-    if (shouldReflectCors(origin) && isAllowedOrigin(origin, allowedOrigins)) {
+    if (shouldReflectCors(origin)) {
       res.setHeader('Access-Control-Allow-Origin', origin as string)
       res.setHeader('Vary', 'Origin')
       res.setHeader('Access-Control-Allow-Credentials', 'true')
-      res.setHeader('Access-Control-Allow-Headers', 'authorization, content-type')
+      res.setHeader(
+        'Access-Control-Allow-Headers',
+        'authorization, content-type, x-sparkle-extension-origin'
+      )
       res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS')
     }
 
@@ -172,13 +148,6 @@ export async function startExtensionApiServer(): Promise<void> {
 
     const provided = parseBearerToken(req.headers.authorization)
     if (!safeEqual(provided, expectedToken)) {
-      void logAuthFailure({
-        origin: typeof origin === 'string' ? origin : undefined,
-        expectedLen: expectedToken.length,
-        providedLen: provided.length,
-        expectedSha: sha256Prefix(expectedToken),
-        providedSha: sha256Prefix(provided)
-      })
       res.status(401).json({ error: 'unauthorized' })
       return
     }
@@ -186,7 +155,7 @@ export async function startExtensionApiServer(): Promise<void> {
     next()
   })
 
-  app.get('/ext/v1/connection', async (req, res) => {
+  app.get('/ext/v1/connection', (req, res) => {
     const raw = req.query.url
     const urlOrHost = typeof raw === 'string' ? raw : ''
     const host = extractHostname(urlOrHost)
@@ -195,8 +164,9 @@ export async function startExtensionApiServer(): Promise<void> {
       return
     }
 
-    const timestamp = getConnectionCacheTimestamp()
-    const conn = await matchConnectionByHost(host)
+    const sample = matchConnectionByHost(host)
+    const conn = sample?.connection
+    const timestamp = sample?.timestamp ?? Date.now()
 
     if (!conn) {
       res.json({
@@ -214,6 +184,7 @@ export async function startExtensionApiServer(): Promise<void> {
 
     res.json({
       matched: true,
+      isActive: conn.isActive,
       host,
       isProxied,
       chain,
@@ -225,18 +196,23 @@ export async function startExtensionApiServer(): Promise<void> {
   })
 
   extensionApiServer = await new Promise<http.Server>((resolve, reject) => {
-    const server = app.listen(port, '127.0.0.1', () => resolve(server))
-    server.on('error', reject)
+    const server = http.createServer(app)
+    server.once('error', reject)
+    server.listen(port, '127.0.0.1', () => resolve(server))
   })
 
+  setConnectionCacheEnabled(true)
   extensionApiPort = port
 }
 
 export async function stopExtensionApiServer(): Promise<void> {
   if (!extensionApiServer) return
+  setConnectionCacheEnabled(false)
   const server = extensionApiServer
   extensionApiServer = undefined
   extensionApiPort = undefined
 
-  await new Promise<void>((resolve) => server.close(() => resolve()))
+  await new Promise<void>((resolve) => {
+    server.close(() => resolve())
+  })
 }

@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react'
 import { Button, Input, Switch, Tooltip } from '@heroui/react'
+
+import React, { useState } from 'react'
 import SettingCard from '../base/base-setting-card'
 import SettingItem from '../base/base-setting-item'
 import EditableList from '../base/base-list-editor'
@@ -9,16 +10,9 @@ import {
   restartExtensionApiServer,
   writeClipboardText
 } from '@renderer/utils/ipc'
+import { notify } from '@renderer/utils/notification'
 import { IoIosHelpCircle } from 'react-icons/io'
 import { BiCopy } from 'react-icons/bi'
-
-const emptyArray: string[] = []
-
-function isSameStringList(a: string[], b: string[]): boolean {
-  if (a === b) return true
-  if (a.length !== b.length) return false
-  return a.every((value, index) => value === b[index])
-}
 
 const SparkleProxyStatus: React.FC = () => {
   const { appConfig, patchAppConfig, mutateAppConfig } = useAppConfig()
@@ -26,100 +20,120 @@ const SparkleProxyStatus: React.FC = () => {
     extensionApiEnabled = false,
     extensionApiPort = 14123,
     extensionApiToken = '',
-    extensionApiAllowedOrigins
+    extensionApiAllowedOrigins: allowedOrigins = []
   } = appConfig || {}
-  const allowedOrigins = extensionApiAllowedOrigins ?? emptyArray
-  const [allowedOriginsInput, setAllowedOriginsInput] = useState(allowedOrigins)
-  const [portInput, setPortInput] = useState(extensionApiPort)
+  const [originsDraft, setOriginsDraft] = useState<string[]>()
+  const [portDraft, setPortDraft] = useState<string>()
+  const [saving, setSaving] = useState(false)
+  const port = Number(portDraft)
+  const validPort = Number.isInteger(port) && port >= 1 && port <= 65535
 
-  useEffect(() => {
-    setAllowedOriginsInput(allowedOrigins)
-  }, [allowedOrigins])
-
-  useEffect(() => {
-    setPortInput(extensionApiPort)
-  }, [extensionApiPort])
+  const saveAndRestart = async (patch: Partial<AppConfig>): Promise<void> => {
+    setSaving(true)
+    try {
+      if (!(await patchAppConfig(patch))) return
+      if (patch.extensionApiPort !== undefined) setPortDraft(undefined)
+      if (patch.extensionApiAllowedOrigins) {
+        setOriginsDraft((current) =>
+          current === patch.extensionApiAllowedOrigins ? undefined : current
+        )
+      }
+      await restartExtensionApiServer()
+    } catch (error) {
+      notify(error, { variant: 'danger' })
+    } finally {
+      mutateAppConfig()
+      setSaving(false)
+    }
+  }
 
   return (
-    <SettingCard title="Sparkle Proxy Status">
+    <SettingCard header="Sparkle Proxy Status">
       <SettingItem
+        compatKey="legacy"
         title="浏览器扩展 API"
         actions={
-          <Tooltip content="仅监听 127.0.0.1，只读查询；必须携带 Bearer Token。建议同时配置允许的扩展 Origin。">
-            <Button isIconOnly size="sm" variant="light">
+          <Tooltip delay={0}>
+            <Button
+              isIconOnly
+              size="sm"
+              variant="ghost"
+              data-color="default"
+              aria-label="扩展 API 说明"
+            >
               <IoIosHelpCircle className="text-lg" />
             </Button>
+            <Tooltip.Content>
+              仅监听 127.0.0.1，只读查询；必须携带 Bearer Token。建议同时配置允许的扩展 Origin。
+            </Tooltip.Content>
           </Tooltip>
         }
-        divider
+        divider={extensionApiEnabled}
       >
         <Switch
           size="sm"
+          aria-label="浏览器扩展 API"
           isSelected={extensionApiEnabled}
-          onValueChange={async (enabled) => {
-            try {
-              await patchAppConfig({ extensionApiEnabled: enabled })
-              await restartExtensionApiServer()
-              mutateAppConfig()
-            } catch (error) {
-              alert(error)
-            }
-          }}
-        />
+          isDisabled={!appConfig || saving}
+          onChange={(enabled) => saveAndRestart({ extensionApiEnabled: enabled })}
+        >
+          <Switch.Content>
+            <Switch.Control>
+              <Switch.Thumb />
+            </Switch.Control>
+          </Switch.Content>
+        </Switch>
       </SettingItem>
 
       {extensionApiEnabled && (
         <>
-          <SettingItem title="扩展 API 端口" divider>
-            <div className="flex">
-              {portInput !== extensionApiPort && (
+          <SettingItem compatKey="legacy" title="扩展 API 端口" divider>
+            <div className="flex gap-2">
+              {portDraft !== undefined && (
                 <Button
                   size="sm"
-                  color="primary"
-                  className="mr-2"
-                  onPress={async () => {
-                    try {
-                      const port = Math.min(65535, Math.max(1, portInput))
-                      await patchAppConfig({ extensionApiPort: port })
-                      await restartExtensionApiServer()
-                      mutateAppConfig()
-                    } catch (error) {
-                      alert(error)
-                    }
-                  }}
+                  variant="primary"
+                  data-color="primary"
+                  isDisabled={saving || !validPort}
+                  onPress={() => saveAndRestart({ extensionApiPort: port })}
                 >
                   确认
                 </Button>
               )}
               <Input
-                size="sm"
+                aria-label="扩展 API 端口"
                 type="number"
                 className="w-[120px]"
-                value={portInput.toString()}
+                value={portDraft ?? String(extensionApiPort)}
                 min={1}
                 max={65535}
-                onValueChange={(value) => {
-                  const port = parseInt(value)
-                  setPortInput(Number.isFinite(port) ? port : 0)
+                disabled={saving}
+                onChange={(event) => {
+                  const value = event.target.value
+                  setPortDraft(value === String(extensionApiPort) ? undefined : value)
                 }}
               />
             </div>
           </SettingItem>
 
           <SettingItem
+            compatKey="legacy"
             title="扩展 API Token"
             actions={
               <div className="flex items-center gap-1">
                 <Button
-                  title="复制"
+                  aria-label="复制扩展 API Token"
                   isIconOnly
                   size="sm"
-                  variant="light"
+                  variant="ghost"
+                  data-color="default"
+                  isDisabled={saving || !extensionApiToken}
                   onPress={async () => {
                     try {
                       await writeClipboardText(extensionApiToken)
+                      notify('Token 已复制', { variant: 'success', forceToast: true })
                     } catch (error) {
-                      alert(error)
+                      notify(error, { variant: 'danger' })
                     }
                   }}
                 >
@@ -127,13 +141,18 @@ const SparkleProxyStatus: React.FC = () => {
                 </Button>
                 <Button
                   size="sm"
-                  variant="light"
+                  variant="ghost"
+                  data-color="default"
+                  isDisabled={saving}
                   onPress={async () => {
+                    setSaving(true)
                     try {
                       await resetExtensionApiToken()
-                      mutateAppConfig()
                     } catch (error) {
-                      alert(error)
+                      notify(error, { variant: 'danger' })
+                    } finally {
+                      mutateAppConfig()
+                      setSaving(false)
                     }
                   }}
                 >
@@ -144,45 +163,56 @@ const SparkleProxyStatus: React.FC = () => {
             divider
           >
             <Input
-              size="sm"
-              className="w-[260px]"
+              aria-label="扩展 API Token"
+              className="min-w-0 w-[60%] font-mono"
               type="text"
               value={extensionApiToken}
-              isReadOnly
+              readOnly
             />
           </SettingItem>
 
           <SettingItem
+            compatKey="legacy"
             title="允许的 Origin"
             actions={
-              <Tooltip content="留空表示不做 Origin 白名单校验；建议填 chrome-extension://&lt;你的扩展 ID&gt;">
-                <Button isIconOnly size="sm" variant="light">
+              <Tooltip delay={0}>
+                <Button
+                  isIconOnly
+                  size="sm"
+                  variant="ghost"
+                  data-color="default"
+                  aria-label="Origin 说明"
+                >
                   <IoIosHelpCircle className="text-lg" />
                 </Button>
+                <Tooltip.Content>
+                  留空表示不做 Origin 白名单校验；建议填 chrome-extension://&lt;你的扩展 ID&gt;
+                </Tooltip.Content>
               </Tooltip>
             }
           >
-            {!isSameStringList(allowedOriginsInput, allowedOrigins) && (
+            {originsDraft && (
               <Button
                 size="sm"
-                color="primary"
-                onPress={async () => {
-                  try {
-                    await patchAppConfig({ extensionApiAllowedOrigins: allowedOriginsInput })
-                    await restartExtensionApiServer()
-                    mutateAppConfig()
-                  } catch (error) {
-                    alert(error)
-                  }
-                }}
+                variant="primary"
+                data-color="primary"
+                isDisabled={saving}
+                onPress={() => saveAndRestart({ extensionApiAllowedOrigins: originsDraft })}
               >
                 确认
               </Button>
             )}
           </SettingItem>
           <EditableList
-            items={allowedOriginsInput}
-            onChange={(list) => setAllowedOriginsInput(list as string[])}
+            items={originsDraft ?? allowedOrigins}
+            placeholder="chrome-extension://<扩展 ID>"
+            onChange={(list) => {
+              const next = list as string[]
+              const unchanged =
+                next.length === allowedOrigins.length &&
+                next.every((value, index) => value === allowedOrigins[index])
+              setOriginsDraft(unchanged ? undefined : next)
+            }}
             divider={false}
           />
         </>

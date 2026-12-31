@@ -1,3 +1,5 @@
+import { Button, Chip, Separator, Meter } from '@heroui/react'
+
 import {
   mihomoProxyProviders,
   mihomoUpdateProxyProviders,
@@ -8,7 +10,6 @@ import Viewer from './viewer'
 import useSWR from 'swr'
 import SettingCard from '../base/base-setting-card'
 import SettingItem from '../base/base-setting-item'
-import { Button, Chip } from '@heroui/react'
 import { IoMdRefresh } from 'react-icons/io'
 import { CgLoadbarDoc } from 'react-icons/cg'
 import { MdEditDocument, MdQrCode2 } from 'react-icons/md'
@@ -17,15 +18,21 @@ import dayjs from 'dayjs'
 import { calcTraffic } from '@renderer/utils/calc'
 import { getHash } from '@renderer/utils/hash'
 
+import { notify } from '@renderer/utils/notification'
+
 const ProxyProvider: React.FC = () => {
   const [showDetails, setShowDetails] = useState({
     show: false,
     path: '',
     type: '',
     title: '',
-    privderType: ''
+    providerType: '',
+    ageSecretKey: ''
   })
-  const [qrCode, setQrCode] = useState<{ name: string; url: string } | null>(null)
+  const [qrCode, setQrCode] = useState<{
+    name: string
+    url: string
+  } | null>(null)
   useEffect(() => {
     if (showDetails.title) {
       const fetchProviderPath = async (name: string): Promise<void> => {
@@ -36,11 +43,12 @@ const ProxyProvider: React.FC = () => {
             setShowDetails((prev) => ({
               ...prev,
               show: true,
-              path: provider.path || `proxies/${getHash(provider.url || '')}`
+              path: provider.path || `proxies/${getHash(provider.url || '')}`,
+              ageSecretKey: provider['age-secret-key'] || ''
             }))
           }
         } catch {
-          setShowDetails((prev) => ({ ...prev, path: '' }))
+          setShowDetails((prev) => ({ ...prev, path: '', ageSecretKey: '' }))
         }
       }
       fetchProviderPath(showDetails.title)
@@ -53,11 +61,11 @@ const ProxyProvider: React.FC = () => {
   })
 
   useEffect(() => {
-    window.electron.ipcRenderer.on('core-started', () => {
+    const unsubscribeCoreStarted = window.electron.ipcRenderer.on('core-started', () => {
       mutate()
     })
     return (): void => {
-      window.electron.ipcRenderer.removeAllListeners('core-started')
+      unsubscribeCoreStarted()
     }
   }, [])
 
@@ -81,7 +89,7 @@ const ProxyProvider: React.FC = () => {
       await mihomoUpdateProxyProviders(name)
       mutate()
     } catch (e) {
-      new Notification(`${name} 更新失败\n${e}`)
+      notify(`${name} 更新失败\n${e}`, { variant: 'danger' })
     } finally {
       setUpdating((prev) => {
         prev[index] = false
@@ -116,21 +124,30 @@ const ProxyProvider: React.FC = () => {
           path={showDetails.path}
           type={showDetails.type}
           title={showDetails.title}
-          privderType={showDetails.privderType}
+          providerType={showDetails.providerType}
+          ageSecretKey={showDetails.ageSecretKey || undefined}
           onClose={() =>
-            setShowDetails({ show: false, path: '', type: '', title: '', privderType: '' })
+            setShowDetails({
+              show: false,
+              path: '',
+              type: '',
+              title: '',
+              providerType: '',
+              ageSecretKey: ''
+            })
           }
         />
       )}
-      <SettingItem title="代理集合" divider>
+      <SettingItem compatKey="legacy" title="代理集合" divider>
         <Button
           size="sm"
-          color="primary"
           onPress={() => {
             providers.forEach((provider, index) => {
               onUpdate(provider.name, index)
             })
           }}
+          variant="primary"
+          data-color="primary"
         >
           更新全部
         </Button>
@@ -138,44 +155,50 @@ const ProxyProvider: React.FC = () => {
       {providers.map((provider, index) => (
         <Fragment key={provider.name}>
           <SettingItem
+            compatKey="legacy"
             title={provider.name}
             actions={
-              <Chip className="ml-2" size="sm">
-                {provider.proxies?.length || 0}
+              <Chip
+                size="sm"
+                data-color="default"
+                variant="primary"
+                className={['ml-2'].filter(Boolean).join(' ')}
+              >
+                <Chip.Label>{provider.proxies?.length || 0}</Chip.Label>
               </Chip>
             }
             divider={!provider.subscriptionInfo && index !== providers.length - 1}
           >
             <div className="flex h-8 leading-8 text-foreground-500">
               <div>{dayjs(provider.updatedAt).fromNow()}</div>
-              {/* <Button isIconOnly className="ml-2" size="sm">
-                <IoMdEye className="text-lg" />
-              </Button> */}
               {provider.vehicleType === 'HTTP' && (
                 <Button
                   isIconOnly
-                  title="二维码"
-                  className="ml-2"
                   size="sm"
                   onPress={() => onShowQrCode(provider.name)}
+                  variant="primary"
+                  data-color="default"
+                  className="ml-2"
                 >
                   <MdQrCode2 className="text-lg" />
                 </Button>
               )}
               <Button
                 isIconOnly
-                title={provider.vehicleType == 'File' ? '编辑' : '查看'}
-                className="ml-2"
                 size="sm"
                 onPress={() => {
                   setShowDetails({
                     show: false,
-                    privderType: 'proxy-providers',
+                    providerType: 'proxy-providers',
                     path: provider.name,
                     type: provider.vehicleType,
-                    title: provider.name
+                    title: provider.name,
+                    ageSecretKey: ''
                   })
                 }}
+                variant="primary"
+                data-color="default"
+                className="ml-2"
               >
                 {provider.vehicleType == 'File' ? (
                   <MdEditDocument className={`text-lg`} />
@@ -185,34 +208,46 @@ const ProxyProvider: React.FC = () => {
               </Button>
               <Button
                 isIconOnly
-                title="更新"
-                className="ml-2"
                 size="sm"
                 onPress={() => {
                   onUpdate(provider.name, index)
                 }}
+                variant="primary"
+                data-color="default"
+                className="ml-2"
               >
                 <IoMdRefresh className={`text-lg ${updating[index] ? 'animate-spin' : ''}`} />
               </Button>
             </div>
           </SettingItem>
           {provider.subscriptionInfo && (
-            <SettingItem
-              divider={index !== providers.length - 1}
-              title={
-                <div className="text-foreground-500">
-                  {`${calcTraffic(
-                    provider.subscriptionInfo.Upload + provider.subscriptionInfo.Download
-                  )} / ${calcTraffic(provider.subscriptionInfo.Total)}`}
+            <>
+              <SettingItem
+                compatKey="legacy"
+                title={
+                  <div className="text-foreground-500">
+                    {`${calcTraffic(provider.subscriptionInfo.Upload + provider.subscriptionInfo.Download)} / ${calcTraffic(provider.subscriptionInfo.Total)}`}
+                  </div>
+                }
+              >
+                <div className="h-8 leading-8 text-foreground-500">
+                  {provider.subscriptionInfo.Expire
+                    ? dayjs.unix(provider.subscriptionInfo.Expire).format('YYYY-MM-DD')
+                    : '长期有效'}
                 </div>
-              }
-            >
-              <div className="h-8 leading-8 text-foreground-500">
-                {provider.subscriptionInfo.Expire
-                  ? dayjs.unix(provider.subscriptionInfo.Expire).format('YYYY-MM-DD')
-                  : '长期有效'}
-              </div>
-            </SettingItem>
+              </SettingItem>
+              <Meter
+                aria-label={`${provider.name} 流量使用`}
+                className="w-full"
+                maxValue={provider.subscriptionInfo.Total}
+                value={provider.subscriptionInfo.Upload + provider.subscriptionInfo.Download}
+              >
+                <Meter.Track>
+                  <Meter.Fill />
+                </Meter.Track>
+              </Meter>
+              {index !== providers.length - 1 && <Separator className="my-2" />}
+            </>
           )}
         </Fragment>
       ))}

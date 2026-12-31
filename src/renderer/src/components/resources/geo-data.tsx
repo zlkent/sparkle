@@ -1,13 +1,15 @@
-import { Button, Input, Switch, Tab, Tabs } from '@heroui/react'
+import { Button, Input, Switch, Tabs } from '@heroui/react'
+
 import SettingCard from '@renderer/components/base/base-setting-card'
 import SettingItem from '@renderer/components/base/base-setting-item'
 import { useControledMihomoConfig } from '@renderer/hooks/use-controled-mihomo-config'
 import { mihomoUpgradeGeo } from '@renderer/utils/ipc'
 import { useState, useEffect, useMemo } from 'react'
 import { IoMdRefresh } from 'react-icons/io'
+import { notify } from '@renderer/utils/notification'
 
 const defaultGeoxUrl = {
-  geoip: 'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip-lite.dat',
+  geoip: 'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip.dat',
   geosite: 'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geosite.dat',
   mmdb: 'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip.metadb',
   asn: 'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/GeoLite2-ASN.mmdb'
@@ -39,105 +41,135 @@ const GeoData: React.FC = () => {
 
   return (
     <SettingCard>
-      <SettingItem title="GeoIP 数据库" divider>
+      <SettingItem compatKey="legacy" title="GeoIP-DAT 数据库" divider>
         <div className="flex w-[70%]">
           {geoipInput !== geoxUrl.geoip && (
             <Button
               size="sm"
-              color="primary"
-              className="mr-2"
               onPress={() => {
                 patchControledMihomoConfig({ 'geox-url': { ...geoxUrl, geoip: geoipInput } })
               }}
-            >
-              确认
-            </Button>
-          )}
-          <Input size="sm" value={geoipInput} onValueChange={setGeoIpInput} />
-        </div>
-      </SettingItem>
-      <SettingItem title="GeoSite 数据库" divider>
-        <div className="flex w-[70%]">
-          {geositeInput !== geoxUrl.geosite && (
-            <Button
-              size="sm"
-              color="primary"
+              variant="primary"
+              data-color="primary"
               className="mr-2"
-              onPress={() => {
-                patchControledMihomoConfig({ 'geox-url': { ...geoxUrl, geosite: geositeInput } })
-              }}
             >
               确认
             </Button>
           )}
-          <Input size="sm" value={geositeInput} onValueChange={setGeositeInput} />
+          <Input
+            value={geoipInput}
+            onChange={(event) => setGeoIpInput(event.target.value)}
+            fullWidth
+          />
         </div>
       </SettingItem>
-      <SettingItem title="MMDB 数据库" divider>
+      <SettingItem compatKey="legacy" title="GeoIP-MMDB 数据库" divider>
         <div className="flex w-[70%]">
           {mmdbInput !== geoxUrl.mmdb && (
             <Button
               size="sm"
-              color="primary"
-              className="mr-2"
               onPress={() => {
                 patchControledMihomoConfig({ 'geox-url': { ...geoxUrl, mmdb: mmdbInput } })
               }}
+              variant="primary"
+              data-color="primary"
+              className="mr-2"
             >
               确认
             </Button>
           )}
-          <Input size="sm" value={mmdbInput} onValueChange={setMmdbInput} />
+          <Input
+            value={mmdbInput}
+            onChange={(event) => setMmdbInput(event.target.value)}
+            fullWidth
+          />
         </div>
       </SettingItem>
-      <SettingItem title="ASN 数据库" divider>
+      <SettingItem compatKey="legacy" title="GeoSite 数据库" divider>
+        <div className="flex w-[70%]">
+          {geositeInput !== geoxUrl.geosite && (
+            <Button
+              size="sm"
+              onPress={() => {
+                patchControledMihomoConfig({ 'geox-url': { ...geoxUrl, geosite: geositeInput } })
+              }}
+              variant="primary"
+              data-color="primary"
+              className="mr-2"
+            >
+              确认
+            </Button>
+          )}
+          <Input
+            value={geositeInput}
+            onChange={(event) => setGeositeInput(event.target.value)}
+            fullWidth
+          />
+        </div>
+      </SettingItem>
+
+      <SettingItem compatKey="legacy" title="IP-ASN 数据库" divider>
         <div className="flex w-[70%]">
           {asnInput !== geoxUrl.asn && (
             <Button
               size="sm"
-              color="primary"
-              className="mr-2"
               onPress={() => {
                 patchControledMihomoConfig({ 'geox-url': { ...geoxUrl, asn: asnInput } })
               }}
+              variant="primary"
+              data-color="primary"
+              className="mr-2"
             >
               确认
             </Button>
           )}
-          <Input size="sm" value={asnInput} onValueChange={setAsnInput} />
+          <Input value={asnInput} onChange={(event) => setAsnInput(event.target.value)} fullWidth />
         </div>
       </SettingItem>
-      <SettingItem title="GeoIP 数据模式" divider>
+      <SettingItem compatKey="legacy" title="GeoIP 模式" divider>
         <Tabs
-          size="sm"
-          color="primary"
           selectedKey={geoMode ? 'dat' : 'db'}
           onSelectionChange={(key) => {
             patchControledMihomoConfig({ 'geodata-mode': key === 'dat' })
           }}
+          data-color="primary"
+          data-size="sm"
+          data-full-width={false}
         >
-          <Tab key="db" title="db" />
-          <Tab key="dat" title="dat" />
+          <Tabs.ListContainer>
+            <Tabs.List aria-label="选项">
+              <Tabs.Tab key="db" id="db">
+                db
+                <Tabs.Indicator />
+              </Tabs.Tab>
+              <Tabs.Tab key="dat" id="dat">
+                dat
+                <Tabs.Indicator />
+              </Tabs.Tab>
+            </Tabs.List>
+          </Tabs.ListContainer>
         </Tabs>
       </SettingItem>
       <SettingItem
-        title="自动更新 Geo 数据库"
+        compatKey="legacy"
+        title="自动更新数据库"
         actions={
           <Button
             size="sm"
             isIconOnly
-            variant="light"
             onPress={async () => {
               setUpdating(true)
               try {
                 await mihomoUpgradeGeo()
-                new Notification('Geo 数据库更新成功')
+                notify('数据库更新成功', { variant: 'success' })
               } catch (e) {
-                alert(e)
+                notify(e, { variant: 'danger' })
               } finally {
                 setUpdating(false)
               }
             }}
+            variant="ghost"
+            data-color="default"
           >
             <IoMdRefresh className={`text-lg ${updating ? 'animate-spin' : ''}`} />
           </Button>
@@ -147,21 +179,29 @@ const GeoData: React.FC = () => {
         <Switch
           size="sm"
           isSelected={geoAutoUpdate}
-          onValueChange={(v) => {
+          onChange={(v) => {
             patchControledMihomoConfig({ 'geo-auto-update': v })
           }}
-        />
+          aria-label="自动更新数据库"
+        >
+          <Switch.Content>
+            <Switch.Control>
+              <Switch.Thumb />
+            </Switch.Control>
+          </Switch.Content>
+        </Switch>
       </SettingItem>
       {geoAutoUpdate && (
-        <SettingItem title="更新间隔(小时)">
+        <SettingItem compatKey="legacy" title="更新间隔(小时)">
           <Input
-            size="sm"
             type="number"
-            className="w-25"
             value={geoUpdateInterval.toString()}
-            onValueChange={(v) => {
+            onChange={(event) => {
+              const v = event.target.value
               patchControledMihomoConfig({ 'geo-update-interval': parseInt(v) })
             }}
+            className="w-25"
+            fullWidth
           />
         </SettingItem>
       )}

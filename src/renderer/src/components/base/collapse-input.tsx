@@ -1,47 +1,59 @@
-import React, { useRef } from 'react'
-import { Input, InputProps } from '@heroui/react'
+import { InputGroup } from '@heroui/react'
+import React, { useEffect, useRef, useState } from 'react'
 import { FaSearch } from 'react-icons/fa'
 
-interface CollapseInputProps extends InputProps {
-  title: string
+interface CollapseInputProps {
+  value: string
+  onValueChange: (value: string) => void
 }
 
-const CollapseInput: React.FC<CollapseInputProps> = (props) => {
-  const { title, ...inputProps } = props
+const CollapseInput: React.FC<CollapseInputProps> = ({ value, onValueChange }) => {
   const inputRef = useRef<HTMLInputElement>(null)
+  const composingRef = useRef(false)
+  const [internalValue, setInternalValue] = useState(value)
+
+  useEffect(() => {
+    if (!composingRef.current) setInternalValue(value)
+  }, [value])
 
   return (
-    <div className="flex">
-      <Input
-        size="sm"
+    <InputGroup className="w-auto cursor-pointer gap-0 bg-transparent p-0 hover:bg-content2">
+      <InputGroup.Input
         ref={inputRef}
-        {...inputProps}
-        style={{ paddingInlineEnd: 0 }}
-        classNames={{
-          inputWrapper: 'cursor-pointer bg-transparent p-0 data-[hover=true]:bg-content2',
-          input: 'w-0 focus:w-[150px] focus:ml-2 transition-all duration-200'
+        aria-label="搜索节点"
+        value={internalValue}
+        className={`flex-none w-0 focus:w-37.5 focus:ml-2 ${internalValue ? 'w-37.5 ml-2' : ''} transition-all duration-200`}
+        onCompositionStart={() => {
+          composingRef.current = true
         }}
-        endContent={
-          <div
-            className="cursor-pointer p-2 text-lg text-foreground-500"
-            onClick={(e) => {
-              e.stopPropagation()
-              if (inputRef.current?.offsetWidth != 0) {
-                inputRef.current?.blur()
-              } else {
-                inputRef.current?.focus()
-              }
-            }}
-          >
-            <FaSearch title={title} />
-          </div>
-        }
-        onClick={(e) => {
-          e.stopPropagation()
-          inputRef.current?.focus()
+        onCompositionEnd={(event) => {
+          composingRef.current = false
+          const nextValue = event.currentTarget.value
+          setInternalValue(nextValue)
+          onValueChange(nextValue)
         }}
+        onChange={(event) => {
+          const nextValue = event.target.value
+          setInternalValue(nextValue)
+          if (!composingRef.current) onValueChange(nextValue)
+        }}
+        onClick={(event) => event.stopPropagation()}
       />
-    </div>
+      <InputGroup.Suffix>
+        <button
+          type="button"
+          aria-label="展开或收起节点搜索"
+          className="cursor-pointer p-2 text-lg text-foreground-500"
+          onClick={(event) => {
+            event.stopPropagation()
+            if (inputRef.current?.offsetWidth !== 0) inputRef.current?.blur()
+            else inputRef.current?.focus()
+          }}
+        >
+          <FaSearch />
+        </button>
+      </InputGroup.Suffix>
+    </InputGroup>
   )
 }
 
